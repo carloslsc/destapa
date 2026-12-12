@@ -45,6 +45,53 @@ Future<void> showRadialMarks({
   );
 }
 
+/// Centros de los cuatro botones (chile, frijol, elote, aguacate, en el
+/// sentido del reloj) alrededor de la olla en [center]. El menú siempre queda
+/// centrado en la olla: si no cabe el círculo completo dentro de [bounds],
+/// los botones se abren en medio círculo hacia el lado libre (o en un cuarto
+/// de círculo, más amplio, en una esquina).
+List<Offset> radialMarkPositions({
+  required Offset center,
+  required double tile,
+  required double button,
+  required Rect bounds,
+}) {
+  var r = max(tile / 2 + button / 2 + 8, 58.0);
+  final reach = r + button / 2;
+  final left = center.dx - reach < bounds.left;
+  final right = center.dx + reach > bounds.right;
+  final top = center.dy - reach < bounds.top;
+  final bottom = center.dy + reach > bounds.bottom;
+
+  List<double> angles;
+  if (!left && !right && !top && !bottom) {
+    // Círculo completo: chile arriba y luego 1, 2 y 3.
+    angles = [-pi / 2, 0, pi / 2, pi];
+  } else {
+    // Hacia dónde hay espacio.
+    final dx = (left ? 1.0 : 0.0) - (right ? 1.0 : 0.0);
+    final dy = (top ? 1.0 : 0.0) - (bottom ? 1.0 : 0.0);
+    final open = atan2(dy, dx);
+    final corner = dx != 0 && dy != 0;
+    // Medio círculo (60° entre botones) o, en una esquina, un cuarto de
+    // círculo (30°) con más radio para que los botones no se encimen.
+    final step = corner ? pi / 6 : pi / 3;
+    if (corner) r = max(r, (button + 6) / (2 * sin(step / 2)));
+    // En el sentido en que el chile (el primero) quede más arriba.
+    final sign = sin(open - 1.5 * step) <= sin(open + 1.5 * step) ? 1 : -1;
+    angles = [for (var k = 0; k < 4; k++) open + sign * (k - 1.5) * step];
+  }
+  return [
+    for (final t in angles)
+      Offset(
+        (center.dx + cos(t) * r).clamp(bounds.left + button / 2,
+            max(bounds.left, bounds.right - button / 2)),
+        (center.dy + sin(t) * r).clamp(bounds.top + button / 2,
+            max(bounds.top, bounds.bottom - button / 2)),
+      ),
+  ];
+}
+
 class _RadialMarks extends StatefulWidget {
   const _RadialMarks({
     required this.anchor,
@@ -61,32 +108,25 @@ class _RadialMarks extends StatefulWidget {
 }
 
 class _RadialMarksState extends State<_RadialMarks> {
-  /// Posición de cada marca alrededor de la casilla (ángulo en radianes):
-  /// chile arriba y luego 1, 2 y 3 en el sentido del reloj.
-  static const _items = [
-    (Mark.bomb, -pi / 2),
-    (Mark.one, 0.0),
-    (Mark.two, pi / 2),
-    (Mark.three, pi),
-  ];
-
   @override
   Widget build(BuildContext context) {
     const btn = 52.0;
     const margin = 6.0;
     final size = MediaQuery.sizeOf(context);
+    final pad = MediaQuery.paddingOf(context);
     final a = widget.anchor;
-    final r = max(a.shortestSide / 2 + btn / 2 + 8, 58.0);
-
-    // Si la casilla está pegada a un borde, el círculo se corre lo necesario
-    // para que todos los botones queden dentro de la pantalla.
-    final reach = r + btn / 2 + margin;
-    final cx = size.width < reach * 2
-        ? size.width / 2
-        : a.center.dx.clamp(reach, size.width - reach).toDouble();
-    final cy = size.height < reach * 2
-        ? size.height / 2
-        : a.center.dy.clamp(reach, size.height - reach).toDouble();
+    final center = a.center;
+    final positions = radialMarkPositions(
+      center: center,
+      tile: a.shortestSide,
+      button: btn,
+      bounds: Rect.fromLTRB(
+        margin + pad.left,
+        margin + pad.top,
+        size.width - margin - pad.right,
+        size.height - margin - pad.bottom,
+      ),
+    );
 
     final marks = widget.current();
     // Material transparente: da el estilo de texto que un diálogo no trae.
@@ -106,10 +146,10 @@ class _RadialMarksState extends State<_RadialMarks> {
               ),
             ),
           ),
-          for (final (m, angle) in _items)
+          for (final (k, m) in Mark.values.indexed)
             Positioned(
-              left: cx + cos(angle) * r - btn / 2,
-              top: cy + sin(angle) * r - btn / 2,
+              left: positions[k].dx - btn / 2,
+              top: positions[k].dy - btn / 2,
               width: btn,
               height: btn,
               child: _MarkButton(

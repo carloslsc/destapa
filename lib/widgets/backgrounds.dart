@@ -44,8 +44,10 @@ extension GameBackdropInfo on GameBackdrop {
         GameBackdrop.lluvia => true,
       };
 
-  static GameBackdrop fromName(String? name) => GameBackdrop.values
-      .firstWhere((b) => b.name == name, orElse: () => GameBackdrop.classic);
+  /// Fondo guardado; si no hay ninguno, el papel picado.
+  static GameBackdrop fromName(String? name) =>
+      GameBackdrop.values.firstWhere((b) => b.name == name,
+          orElse: () => GameBackdrop.papelPicado);
 }
 
 /// Estado del juego al que reacciona el fondo.

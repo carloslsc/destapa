@@ -182,8 +182,8 @@ final kTutorialSteps = <TutorialStep>[
   ),
   const TutorialStep(
     text: '¡Lo lograste! Ya sabes cocinar. Desde el nivel 1 los tableros '
-        'cambian cada vez. Puedes cambiar el fondo con el botón de la paleta '
-        'y repasar las reglas en "Cómo se juega".',
+        'cambian cada vez. En el engrane puedes cambiar la música y el fondo, '
+        'ajustar el volumen y repasar "Cómo se juega".',
     goal: TutorialGoal.finish,
   ),
 ];

@@ -1,3 +1,4 @@
+import 'package:destapa/audio.dart';
 import 'package:destapa/game_logic.dart';
 import 'package:destapa/game_screen.dart';
 import 'package:destapa/tutorial.dart';
@@ -8,7 +9,10 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  setUp(() => GoogleFonts.config.allowRuntimeFetching = false);
+  setUp(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    GameAudio.shared = GameAudio(enabled: false);
+  });
 
   group('Lógica del tutorial', () {
     test('El tablero del nivel 0 siempre es el mismo', () {
@@ -67,7 +71,8 @@ void main() {
     tester.view.physicalSize = const Size(500, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({'destapa_level': 3});
+    SharedPreferences.setMockInitialValues(
+        {'destapa_level': 3, 'destapa_backdrop': 'classic'});
     await tester.pumpWidget(const MaterialApp(home: GameScreen()));
     await tester.pump();
     await tester.pump();
@@ -85,7 +90,7 @@ void main() {
     tester.view.physicalSize = const Size(500, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'destapa_backdrop': 'classic'});
     final semantics = tester.ensureSemantics();
 
     await tester.pumpWidget(const MaterialApp(home: GameScreen()));
@@ -109,9 +114,9 @@ void main() {
     expect(find.textContaining('Paso 1/'), findsOneWidget);
 
     // Mientras se lee un mensaje no se puede tocar nada fuera de la tarjeta.
-    await tester.tap(find.byTooltip('Cambiar fondo'), warnIfMissed: false);
+    await tester.tap(find.byTooltip('Ajustes'), warnIfMissed: false);
     await tester.pumpAndSettle();
-    expect(find.text('Fondo del juego'), findsNothing);
+    expect(find.text('Fondo de pantalla'), findsNothing);
 
     await next(); // ingredientes
     await next(); // la pista

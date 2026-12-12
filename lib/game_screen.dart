@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'audio.dart';
 import 'game_logic.dart';
 import 'palette.dart';
 import 'tutorial.dart';
@@ -29,10 +30,13 @@ class GameScreen extends StatefulWidget {
 /// regresar a ver al frente.
 const lookAtDuration = Duration(milliseconds: 1300);
 
-class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
+class _GameScreenState extends State<GameScreen>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
+  final audio = GameAudio.shared;
+
   final game = Game();
   bool loaded = false;
-  GameBackdrop _backdrop = GameBackdrop.classic;
+  GameBackdrop _backdrop = GameBackdrop.papelPicado;
 
   /// Última olla tocada: los personajes destapados voltean a verla un
   /// momento y luego regresan a ver al frente.
@@ -82,11 +86,26 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+  }
+
+  /// La música se pausa con la app en segundo plano o la pestaña oculta.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        audio.back();
+      case AppLifecycleState.paused || AppLifecycleState.hidden:
+        audio.leave();
+      default:
+        break;
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _lookTimer?.cancel();
     _hitTimer?.cancel();
     _shake.dispose();
@@ -182,6 +201,12 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       game.level = (p.getInt('destapa_level') ?? 1).clamp(1, 8).toInt();
       game.total = p.getInt('destapa_total') ?? 0;
       _backdrop = GameBackdropInfo.fromName(p.getString('destapa_backdrop'));
+      audio.musicVolume =
+          p.getDouble('destapa_music_volume') ?? GameAudio.defaultMusicVolume;
+      audio.sfxVolume =
+          p.getDouble('destapa_sfx_volume') ?? GameAudio.defaultSfxVolume;
+      audio.muted = p.getBool('destapa_muted') ?? false;
+      audio.track = MusicTrack.fromName(p.getString('destapa_music_track'));
       // La primera vez que se abre el juego en este dispositivo o navegador
       // empieza con el tutorial (y al terminarlo regresa al nivel guardado).
       firstTime = !(p.getBool('destapa_tutorial_done') ?? false);
@@ -194,6 +219,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       game.newRound();
     }
     if (mounted) setState(() => loaded = true);
+    // La música empieza al abrir el juego, sin esperar un toque.
+    audio.ensureMusic();
   }
 
   Future<void> _save() async {
@@ -222,14 +249,24 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       setState(() {}); // olla ya destapada: solo cambia la mirada
       return;
     }
+    audio.play(GameAudio.ingredient(v));
     if (v == 0) {
       HapticFeedback.heavyImpact();
       _chileHit();
     } else {
       HapticFeedback.lightImpact();
       if (game.justCompleted.isNotEmpty) HapticFeedback.mediumImpact();
-      game.justCompleted.forEach(_celebrate);
-      if (game.status == RoundStatus.won) _levelWon();
+      final won = game.status == RoundStatus.won;
+      final lines = game.justCompleted;
+      for (var k = 0; k < lines.length; k++) {
+        _celebrate(lines[k]);
+        // Al ganar suena la fanfarria del nivel en lugar de la de la línea.
+        if (!won) {
+          audio.play(lines[k] < 5 ? Sfx.fila : Sfx.columna,
+              delay: Duration(milliseconds: 160 + k * 300));
+        }
+      }
+      if (won) _levelWon();
     }
     if (!game.playing) _save();
     _checkStep();
@@ -302,6 +339,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       return;
     }
     HapticFeedback.mediumImpact();
+    audio.play(Sfx.nota);
     showRadialMarks(
       context: context,
       anchor: rect,
@@ -309,6 +347,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       onToggle: (m) {
         if (game.toggleMemo(i, m)) {
           HapticFeedback.selectionClick();
+          audio.play(Sfx.lapiz); // lápiz rayando la nota
           _checkStep();
           setState(() {});
         }
@@ -330,6 +369,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     _winTimer = Timer(Duration(milliseconds: _reduceMotion ? 0 : 300), () {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
+      audio.play(Sfx.nivel);
       _greenFlash.forward(from: 0);
       _winBanner.forward(from: 0);
     });
@@ -351,6 +391,16 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    // Cualquier toque puede arrancar la música (los navegadores no dejan
+    // sonar nada antes del primer toque).
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => audio.userGesture(),
+      child: _layers(context),
+    );
+  }
+
+  Widget _layers(BuildContext context) {
     return Stack(
       children: [
         _page(context),
@@ -457,11 +507,22 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                                     ),
                                   ),
                                   IconButton(
-                                    onPressed: _chooseBackdrop,
-                                    tooltip: 'Cambiar fondo',
+                                    onPressed: _toggleMute,
+                                    tooltip: audio.muted
+                                        ? 'Activar sonido'
+                                        : 'Silenciar',
                                     color: ink,
                                     iconSize: 26,
-                                    icon: const Icon(Icons.palette_outlined),
+                                    icon: Icon(audio.muted
+                                        ? Icons.volume_off_outlined
+                                        : Icons.volume_up_outlined),
+                                  ),
+                                  IconButton(
+                                    onPressed: _openSettings,
+                                    tooltip: 'Ajustes',
+                                    color: ink,
+                                    iconSize: 26,
+                                    icon: const Icon(Icons.settings_outlined),
                                   ),
                                 ],
                               ),
@@ -488,8 +549,6 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                                 const SizedBox(height: 10),
                               ],
                               _controls(context),
-                              const SizedBox(height: 12),
-                              _howTo(context),
                             ],
                           )),
                         ],
@@ -508,6 +567,194 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
           ? page
           : PalTone(dark: _backdrop.darkTone(game.shownLevel), child: page),
     );
+  }
+
+  Future<void> _savePref(String key, Object value) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      switch (value) {
+        case final bool v:
+          await p.setBool(key, v);
+        case final double v:
+          await p.setDouble(key, v);
+        case final String v:
+          await p.setString(key, v);
+      }
+    } catch (_) {
+      // Guardar es opcional.
+    }
+  }
+
+  void _toggleMute() {
+    setState(() => audio.setMuted(!audio.muted));
+    _savePref('destapa_muted', audio.muted);
+  }
+
+  /// Menú de ajustes (botón de engrane), al centro de la pantalla.
+  Future<void> _openSettings() async {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) {
+          final ink = Pal.ink(context);
+          final muted = Pal.muted(context);
+          TextStyle label([double size = 15]) => GoogleFonts.figtree(
+              fontSize: size, fontWeight: FontWeight.w700, color: ink);
+          Widget section(String text) => Padding(
+                padding: const EdgeInsets.fromLTRB(4, 14, 4, 4),
+                child: Text(text.toUpperCase(),
+                    style: GoogleFonts.figtree(
+                        fontSize: 12,
+                        letterSpacing: 0.8,
+                        fontWeight: FontWeight.w800,
+                        color: Pal.accent(context))),
+              );
+          Widget slider(String name, IconData icon, double value,
+              ValueChanged<double> onChanged, ValueChanged<double> onEnd) {
+            return Row(
+              children: [
+                Icon(icon, color: ink, size: 22),
+                const SizedBox(width: 8),
+                SizedBox(width: 64, child: Text(name, style: label(14))),
+                Expanded(
+                  child: Slider(
+                    value: value,
+                    activeColor: Pal.marigold,
+                    label: '${(value * 100).round()} %',
+                    divisions: 20,
+                    semanticFormatterCallback: (v) =>
+                        '$name ${(v * 100).round()} por ciento',
+                    onChanged: onChanged,
+                    onChangeEnd: onEnd,
+                  ),
+                ),
+              ],
+            );
+          }
+
+          Widget option(IconData icon, String title, String value,
+              {String? subtitle, bool enabled = true, Color? color}) {
+            return ListTile(
+              enabled: enabled,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: Icon(icon, color: enabled ? (color ?? ink) : null),
+              title: Text(title,
+                  style: label().copyWith(
+                      color: enabled
+                          ? (color ?? ink)
+                          : muted.withValues(alpha: 0.5))),
+              subtitle: subtitle == null
+                  ? null
+                  : Text(subtitle,
+                      style: GoogleFonts.figtree(fontSize: 13, color: muted)),
+              onTap: () => Navigator.pop(context, value),
+            );
+          }
+
+          return Dialog(
+            backgroundColor: Pal.card(context),
+            insetPadding: const EdgeInsets.all(20),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.settings_outlined, color: ink),
+                        const SizedBox(width: 8),
+                        Text('Ajustes',
+                            style: GoogleFonts.figtree(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                color: ink)),
+                      ],
+                    ),
+                    section('Volumen'),
+                    slider(
+                        'Música', Icons.music_note_outlined, audio.musicVolume,
+                        (v) {
+                      setLocal(() => audio.setMusicVolume(v));
+                    }, (v) => _savePref('destapa_music_volume', v)),
+                    slider('Efectos', Icons.graphic_eq, audio.sfxVolume, (v) {
+                      setLocal(() => audio.setSfxVolume(v));
+                    }, (v) {
+                      // Se escucha cómo quedó.
+                      audio.play(Sfx.elote);
+                      _savePref('destapa_sfx_volume', v);
+                    }),
+                    if (audio.muted)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: Text(
+                          'El sonido está silenciado (botón de la bocina).',
+                          style: GoogleFonts.figtree(
+                              fontSize: 13, color: Pal.bad(context)),
+                        ),
+                      ),
+                    section('Música de fondo'),
+                    for (final t in MusicTrack.values)
+                      ListTile(
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 4),
+                        leading: Icon(
+                          t == audio.track
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          color: t == audio.track ? Pal.marigold : muted,
+                        ),
+                        title: Text(t.title, style: label()),
+                        subtitle: Text(t.description,
+                            style: GoogleFonts.figtree(
+                                fontSize: 13, color: muted)),
+                        onTap: () {
+                          setLocal(() => audio.setTrack(t));
+                          _savePref('destapa_music_track', t.name);
+                        },
+                      ),
+                    section('Juego'),
+                    option(
+                        Icons.palette_outlined, 'Fondo de pantalla', 'backdrop',
+                        subtitle: _backdrop.title),
+                    option(Icons.school_outlined, 'Ver tutorial', 'tutorial'),
+                    option(Icons.help_outline, 'Cómo se juega', 'howto'),
+                    option(Icons.restart_alt, 'Empezar desde cero', 'restart',
+                        subtitle: 'Regresa al nivel 1 y borra el sazón total',
+                        enabled: game.hasProgress,
+                        color: Pal.bad(context)),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        style: TextButton.styleFrom(foregroundColor: ink),
+                        child: const Text('Cerrar'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (!mounted) return;
+    setState(() {}); // por si cambió el volumen o el silencio
+    switch (action) {
+      case 'backdrop':
+        await _chooseBackdrop();
+      case 'tutorial':
+        _startTutorial();
+      case 'howto':
+        await _showHowTo();
+      case 'restart':
+        await _confirmRestart();
+    }
   }
 
   /// Menú para elegir el fondo del juego.
@@ -875,29 +1122,6 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             style: _outlined(context),
             child: const Text('Retirarse con el sazón'),
           ),
-        TextButton.icon(
-          onPressed: game.hasProgress ? _confirmRestart : null,
-          style: TextButton.styleFrom(
-            foregroundColor: Pal.muted(context),
-            disabledForegroundColor: Pal.muted(context).withValues(alpha: 0.45),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            textStyle:
-                GoogleFonts.figtree(fontWeight: FontWeight.w700, fontSize: 15),
-          ),
-          icon: const Icon(Icons.restart_alt, size: 20),
-          label: const Text('Empezar desde el nivel 1'),
-        ),
-        TextButton.icon(
-          onPressed: _startTutorial,
-          style: TextButton.styleFrom(
-            foregroundColor: Pal.muted(context),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            textStyle:
-                GoogleFonts.figtree(fontWeight: FontWeight.w700, fontSize: 15),
-          ),
-          icon: const Icon(Icons.school_outlined, size: 20),
-          label: const Text('Ver tutorial'),
-        ),
       ],
     );
   }
@@ -1126,7 +1350,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     _save();
   }
 
-  Widget _howTo(BuildContext context) {
+  /// Reglas del juego, en un cuadro de diálogo.
+  Future<void> _showHowTo() {
     final muted = Pal.muted(context);
     final p = GoogleFonts.figtree(fontSize: 15, height: 1.5, color: muted);
     const lines = [
@@ -1145,27 +1370,34 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
           'con el chile, el frijol, el elote y el aguacate. Toca uno para '
           'anotarlo (o quitarlo si ya estaba) y el menú se cierra.',
     ];
-    return Theme(
-      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-      child: ExpansionTile(
-        tilePadding: EdgeInsets.zero,
-        childrenPadding: EdgeInsets.zero,
-        expandedCrossAxisAlignment: CrossAxisAlignment.start,
-        iconColor: Pal.ink(context),
-        collapsedIconColor: Pal.ink(context),
-        title: Text(
-          'Cómo se juega',
-          style: GoogleFonts.figtree(
-              fontWeight: FontWeight.w600,
-              fontSize: 15,
-              color: Pal.ink(context)),
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Pal.card(context),
+        title: Text('Cómo se juega',
+            style: GoogleFonts.figtree(
+                fontWeight: FontWeight.w800,
+                fontSize: 20,
+                color: Pal.ink(context))),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final l in lines)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(l, style: p),
+                ),
+            ],
+          ),
         ),
-        children: [
-          for (final l in lines)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(l, style: p),
-            ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            style: TextButton.styleFrom(foregroundColor: Pal.ink(context)),
+            child: const Text('Entendido'),
+          ),
         ],
       ),
     );

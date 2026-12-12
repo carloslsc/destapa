@@ -1,3 +1,4 @@
+import 'package:destapa/audio.dart';
 import 'package:destapa/game_logic.dart';
 import 'package:destapa/game_screen.dart';
 import 'package:destapa/widgets/backgrounds.dart';
@@ -11,8 +12,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() {
     GoogleFonts.config.allowRuntimeFetching = false;
+    GameAudio.shared = GameAudio(enabled: false);
     // Sin tutorial: estas pruebas usan tableros normales.
-    SharedPreferences.setMockInitialValues({'destapa_tutorial_done': true});
+    // Fondo clásico: los animados nunca "se asientan" en pumpAndSettle.
+    SharedPreferences.setMockInitialValues(
+        {'destapa_tutorial_done': true, 'destapa_backdrop': 'classic'});
   });
 
   testWidgets('Al tocar un chile la tapa vuela aunque el tablero se sacuda',
@@ -85,19 +89,23 @@ void main() {
     SharedPreferences.setMockInitialValues({
       'destapa_level': 4,
       'destapa_total': 120,
-      'destapa_tutorial_done': true
+      'destapa_tutorial_done': true,
+      'destapa_backdrop': 'classic',
     });
 
     await tester.pumpWidget(const MaterialApp(home: GameScreen()));
     await tester.pump();
     await tester.pump();
 
-    final button = find.text('Empezar desde el nivel 1');
-    expect(button, findsOneWidget);
+    Future<void> openRestart() async {
+      await tester.tap(find.byTooltip('Ajustes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Empezar desde cero'));
+      await tester.pumpAndSettle();
+    }
 
     // Cancelar no cambia nada.
-    await tester.tap(button);
-    await tester.pumpAndSettle();
+    await openRestart();
     expect(find.text('¿Empezar desde el nivel 1?'), findsOneWidget);
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
@@ -105,18 +113,19 @@ void main() {
     expect(prefs.getInt('destapa_level'), 4);
 
     // Confirmar regresa al nivel 1 y borra el sazón total.
-    await tester.tap(button);
-    await tester.pumpAndSettle();
+    await openRestart();
     await tester.tap(find.text('Empezar de cero'));
     await tester.pumpAndSettle();
     prefs = await SharedPreferences.getInstance();
     expect(prefs.getInt('destapa_level'), 1);
     expect(prefs.getInt('destapa_total'), 0);
 
-    // Sin progreso, el botón queda desactivado.
-    final widget = tester.widget<TextButton>(find.ancestor(
-        of: button, matching: find.byWidgetPredicate((w) => w is TextButton)));
-    expect(widget.onPressed, isNull);
+    // Sin progreso, la opción queda desactivada.
+    await tester.tap(find.byTooltip('Ajustes'));
+    await tester.pumpAndSettle();
+    final tile = tester.widget<ListTile>(find.ancestor(
+        of: find.text('Empezar desde cero'), matching: find.byType(ListTile)));
+    expect(tile.enabled, isFalse);
   });
 
   testWidgets('El menú de notas muestra ingredientes y se cierra al elegir',
@@ -153,8 +162,11 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('El botón de fondo abre el menú y guarda el fondo elegido',
-      (tester) async {
+  test('El fondo predeterminado es el papel picado', () {
+    expect(GameBackdropInfo.fromName(null), GameBackdrop.papelPicado);
+  });
+
+  testWidgets('Desde ajustes se elige el fondo y se guarda', (tester) async {
     tester.view.physicalSize = const Size(500, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -163,7 +175,9 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    await tester.tap(find.byTooltip('Cambiar fondo'));
+    await tester.tap(find.byTooltip('Ajustes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fondo de pantalla'));
     await tester.pumpAndSettle();
     expect(find.text('Fondo del juego'), findsOneWidget);
     for (final b in GameBackdrop.values) {
