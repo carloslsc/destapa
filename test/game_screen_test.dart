@@ -1,0 +1,241 @@
+import 'package:destapa/game_logic.dart';
+import 'package:destapa/game_screen.dart';
+import 'package:destapa/widgets/backgrounds.dart';
+import 'package:destapa/widgets/flip_tile.dart';
+import 'package:destapa/widgets/lid_burst.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  setUp(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('Al tocar un chile la tapa vuela aunque el tablero se sacuda',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MaterialApp(home: GameScreen()));
+    await tester.pump(); // carga del nivel guardado
+    await tester.pump();
+
+    final chile = find.byWidgetPredicate((w) => w is FlipTile && w.value == 0);
+    expect(chile, findsWidgets);
+    await tester.tap(chile.first);
+
+    // La sacudida empieza a los 40 ms; la tapa debe seguir volando después.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    for (var k = 0; k < 20; k++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(find.byType(LidBurst), findsOneWidget);
+
+    // Después de la sacudida sale el letrero de nivel fallido.
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.text('¡Nivel fallido!'), findsOneWidget);
+
+    // Deja terminar todas las animaciones; el letrero se va solo.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.text('¡Nivel fallido!'), findsNothing);
+  });
+
+  testWidgets('Al ganar el nivel aparece "¡Nivel completado!"', (tester) async {
+    tester.view.physicalSize = const Size(500, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MaterialApp(home: GameScreen()));
+    await tester.pump();
+    await tester.pump();
+
+    // Destapa todos los elotes y aguacates (2 y 3).
+    final prize =
+        find.byWidgetPredicate((w) => w is FlipTile && w.value >= 2 && !w.open);
+    while (prize.evaluate().isNotEmpty) {
+      expect(find.text('¡Nivel completado!'), findsNothing);
+      await tester.tap(prize.first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.text('¡Nivel completado!'), findsOneWidget);
+
+    // El letrero se va solo.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.text('¡Nivel completado!'), findsNothing);
+  });
+
+  testWidgets('El botón de empezar desde el nivel 1 pide confirmación',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues(
+        {'destapa_level': 4, 'destapa_total': 120});
+
+    await tester.pumpWidget(const MaterialApp(home: GameScreen()));
+    await tester.pump();
+    await tester.pump();
+
+    final button = find.text('Empezar desde el nivel 1');
+    expect(button, findsOneWidget);
+
+    // Cancelar no cambia nada.
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('¿Empezar desde el nivel 1?'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    var prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('destapa_level'), 4);
+
+    // Confirmar regresa al nivel 1 y borra el sazón total.
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Empezar de cero'));
+    await tester.pumpAndSettle();
+    prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('destapa_level'), 1);
+    expect(prefs.getInt('destapa_total'), 0);
+
+    // Sin progreso, el botón queda desactivado.
+    final widget = tester.widget<TextButton>(find.ancestor(
+        of: button, matching: find.byWidgetPredicate((w) => w is TextButton)));
+    expect(widget.onPressed, isNull);
+  });
+
+  testWidgets('El menú de notas muestra ingredientes y se cierra al elegir',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final semantics = tester.ensureSemantics();
+
+    await tester.pumpWidget(const MaterialApp(home: GameScreen()));
+    await tester.pump();
+    await tester.pump();
+
+    final tile = find.byWidgetPredicate((w) => w is FlipTile && !w.open);
+    await tester.longPress(tile.first);
+    await tester.pumpAndSettle();
+
+    // Botones con ingredientes (no números).
+    for (final label in [
+      'Nota: posible chile',
+      'Nota: posible frijol (vale 1)',
+      'Nota: posible elote (vale 2)',
+      'Nota: posible aguacate (vale 3)',
+    ]) {
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    }
+
+    await tester.tap(find.bySemanticsLabel('Nota: posible aguacate (vale 3)'));
+    await tester.pumpAndSettle();
+
+    // El menú se cerró y la nota quedó en la olla.
+    expect(find.bySemanticsLabel('Nota: posible chile'), findsNothing);
+    expect(tester.widget<FlipTile>(tile.first).marks, contains(Mark.three));
+    semantics.dispose();
+  });
+
+  testWidgets('El botón de fondo abre el menú y guarda el fondo elegido',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MaterialApp(home: GameScreen()));
+    await tester.pump();
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Cambiar fondo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fondo del juego'), findsOneWidget);
+    for (final b in GameBackdrop.values) {
+      expect(find.text(b.title), findsOneWidget);
+    }
+
+    await tester.tap(find.text('Talavera'));
+    // El fondo animado nunca "se asienta": se avanza el tiempo a mano.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('destapa_backdrop'), 'talavera');
+    expect(find.text('Fondo del juego'), findsNothing);
+    expect(tester.widget<GameBackground>(find.byType(GameBackground)).style,
+        GameBackdrop.talavera);
+  });
+
+  testWidgets('Con "reducir movimiento" el fondo se queda quieto',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({'destapa_backdrop': 'lluvia'});
+
+    await tester.pumpWidget(const MediaQuery(
+      data: MediaQueryData(disableAnimations: true, size: Size(500, 1400)),
+      child: MaterialApp(home: GameScreen()),
+    ));
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widget<GameBackground>(find.byType(GameBackground)).style,
+        GameBackdrop.lluvia);
+    // Sin animaciones pendientes: el fondo no pide cuadros nuevos.
+    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets('Los personajes destapados voltean a ver la olla tocada',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MaterialApp(home: GameScreen()));
+    await tester.pump();
+    await tester.pump();
+
+    int indexOf(FlipTile t) =>
+        int.parse((t.key! as ValueKey<String>).value.split('-').last);
+    final ones = tester
+        .widgetList<FlipTile>(
+            find.byWidgetPredicate((w) => w is FlipTile && w.value == 1))
+        .map(indexOf)
+        .toList();
+    expect(ones.length, greaterThanOrEqualTo(2));
+    final a = ones.first, b = ones.last;
+    Finder tile(int i) => find.byWidgetPredicate((w) =>
+        w is FlipTile && (w.key! as ValueKey<String>).value.endsWith('-$i'));
+
+    await tester.tap(tile(a));
+    await tester.pump(const Duration(milliseconds: 50));
+    // La olla recién tocada mira al frente.
+    expect(tester.widget<FlipTile>(tile(a)).look, Offset.zero);
+
+    await tester.tap(tile(b));
+    await tester.pump(const Duration(milliseconds: 50));
+    final look = tester.widget<FlipTile>(tile(a)).look;
+    final expected =
+        Offset((b % 5 - a % 5).toDouble(), (b ~/ 5 - a ~/ 5).toDouble());
+    expect(look.dx, closeTo(expected.dx / expected.distance, 1e-9));
+    expect(look.dy, closeTo(expected.dy / expected.distance, 1e-9));
+
+    // Al rato regresan a ver al frente.
+    await tester.pump(lookAtDuration);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.widget<FlipTile>(tile(a)).look, Offset.zero);
+    await tester.pump(const Duration(seconds: 2));
+  });
+}
