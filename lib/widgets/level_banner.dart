@@ -26,14 +26,14 @@ class LevelBanner extends StatelessWidget {
     this.tilt = -0.04,
   });
 
-  /// Letrero al tocar un chile.
+  /// Letrero rojo al tocar un chile.
   const LevelBanner.failed({
     super.key,
     required this.progress,
     this.reduced = false,
+    this.text = '¡Nivel fallido!',
     this.subtitle,
-  })  : text = '¡Nivel fallido!',
-        colors = const [Color(0xFFE8473C), Color(0xFF9E1219)],
+  })  : colors = const [Color(0xFFE8473C), Color(0xFF9E1219)],
         tilt = 0.04;
 
   final double progress;

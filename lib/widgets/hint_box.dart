@@ -99,7 +99,8 @@ class _SumGlyph extends StatelessWidget {
 }
 
 /// Chiles de la línea: un chile dibujado por cada uno (en una fila hasta 3;
-/// con 4 o 5, en dos filas). Sin chiles, un chile tenue tachado.
+/// con 4 o 5, en dos filas). Sin chiles, una palomita blanca en un círculo
+/// verde: una forma distinta a la del chile, para no depender del color.
 class _BombGlyph extends StatelessWidget {
   const _BombGlyph(
       {required this.bombs, required this.size, required this.ink});
@@ -129,20 +130,12 @@ class _BombGlyph extends StatelessWidget {
         );
 
     if (bombs <= 0) {
-      final s = size * 0.26;
-      return pill(SizedBox(
+      final s = size * 0.3;
+      return SizedBox(
         width: s,
         height: s,
-        child: Stack(
-          children: [
-            Opacity(opacity: 0.35, child: _chile(s)),
-            CustomPaint(
-              size: Size(s, s),
-              painter: const _SlashPainter(Color(0xFF3B2314)),
-            ),
-          ],
-        ),
-      ));
+        child: const CustomPaint(painter: _SafePainter()),
+      );
     }
     final s = switch (bombs) {
       1 => size * 0.28,
@@ -162,24 +155,32 @@ class _BombGlyph extends StatelessWidget {
   }
 }
 
-/// Raya diagonal para "sin chiles".
-class _SlashPainter extends CustomPainter {
-  const _SlashPainter(this.color);
-
-  final Color color;
+/// "Sin chiles": círculo verde oscuro con borde crema y palomita blanca.
+class _SafePainter extends CustomPainter {
+  const _SafePainter();
 
   @override
   void paint(Canvas c, Size s) {
-    c.drawLine(
-      Offset(s.width * 0.12, s.height * 0.88),
-      Offset(s.width * 0.88, s.height * 0.12),
+    final ctr = s.center(Offset.zero);
+    final r = s.shortestSide / 2;
+    c.drawCircle(
+        ctr + Offset(0, r * 0.08), r, Paint()..color = const Color(0x40000000));
+    c.drawCircle(ctr, r, Paint()..color = const Color(0xFFFFF4E0));
+    c.drawCircle(ctr, r * 0.84, Paint()..color = const Color(0xFF1E7A3C));
+    c.drawPath(
+      Path()
+        ..moveTo(ctr.dx - r * 0.42, ctr.dy + r * 0.02)
+        ..lineTo(ctr.dx - r * 0.12, ctr.dy + r * 0.32)
+        ..lineTo(ctr.dx + r * 0.44, ctr.dy - r * 0.3),
       Paint()
-        ..strokeWidth = s.shortestSide * 0.12
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.24
         ..strokeCap = StrokeCap.round
-        ..color = color.withValues(alpha: 0.85),
+        ..strokeJoin = StrokeJoin.round
+        ..color = Colors.white,
     );
   }
 
   @override
-  bool shouldRepaint(covariant _SlashPainter old) => old.color != color;
+  bool shouldRepaint(covariant _SafePainter old) => false;
 }

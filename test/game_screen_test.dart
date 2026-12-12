@@ -11,7 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() {
     GoogleFonts.config.allowRuntimeFetching = false;
-    SharedPreferences.setMockInitialValues({});
+    // Sin tutorial: estas pruebas usan tableros normales.
+    SharedPreferences.setMockInitialValues({'destapa_tutorial_done': true});
   });
 
   testWidgets('Al tocar un chile la tapa vuela aunque el tablero se sacuda',
@@ -81,8 +82,11 @@ void main() {
     tester.view.physicalSize = const Size(500, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues(
-        {'destapa_level': 4, 'destapa_total': 120});
+    SharedPreferences.setMockInitialValues({
+      'destapa_level': 4,
+      'destapa_total': 120,
+      'destapa_tutorial_done': true
+    });
 
     await tester.pumpWidget(const MaterialApp(home: GameScreen()));
     await tester.pump();
@@ -182,7 +186,8 @@ void main() {
     tester.view.physicalSize = const Size(500, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({'destapa_backdrop': 'lluvia'});
+    SharedPreferences.setMockInitialValues(
+        {'destapa_backdrop': 'lluvia', 'destapa_tutorial_done': true});
 
     await tester.pumpWidget(const MediaQuery(
       data: MediaQueryData(disableAnimations: true, size: Size(500, 1400)),

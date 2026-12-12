@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'game_logic.dart';
 import 'palette.dart';
+import 'tutorial.dart';
 import 'widgets/backgrounds.dart';
 import 'widgets/chile_flash.dart';
 import 'widgets/flip_tile.dart';
@@ -65,7 +66,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   late final AnimationController _loseBanner = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 2400));
   Timer? _loseTimer;
+  String _loseText = '¡Nivel fallido!';
   String? _loseSubtitle;
+
+  /// Paso actual del tutorial (nivel 0).
+  int _step = 0;
+  final _boardLink = LayerLink();
+  final _boardKey = GlobalKey();
+  Timer? _stepTimer;
   bool _reduceMotion = false;
 
   /// Celebraciones activas de filas o columnas completadas.
@@ -89,6 +97,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     _winBanner.dispose();
     _loseTimer?.cancel();
     _loseBanner.dispose();
+    _stepTimer?.cancel();
     _clearLineFx();
     super.dispose();
   }
@@ -142,9 +151,15 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       _flash.forward(from: 0);
     });
     // El letrero sale cuando ya pasó la sacudida.
-    _loseSubtitle = game.nextLevel < game.level
-        ? 'Te tocó un chile · bajas al nivel ${game.nextLevel}'
-        : 'Te tocó un chile';
+    if (game.tutorial) {
+      _loseText = '¡Intenta en otro lado!';
+      _loseSubtitle = 'Ese era un chile';
+    } else {
+      _loseText = '¡Nivel fallido!';
+      _loseSubtitle = game.nextLevel < game.level
+          ? 'Te tocó un chile · bajas al nivel ${game.nextLevel}'
+          : 'Te tocó un chile';
+    }
     _loseTimer?.cancel();
     _loseTimer = Timer(Duration(milliseconds: _reduceMotion ? 0 : 450), () {
       if (mounted) _loseBanner.forward(from: 0);
@@ -161,15 +176,23 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _load() async {
+    var firstTime = false;
     try {
       final p = await SharedPreferences.getInstance();
       game.level = (p.getInt('destapa_level') ?? 1).clamp(1, 8).toInt();
       game.total = p.getInt('destapa_total') ?? 0;
       _backdrop = GameBackdropInfo.fromName(p.getString('destapa_backdrop'));
+      // La primera vez que se abre el juego en este dispositivo o navegador
+      // empieza con el tutorial (y al terminarlo regresa al nivel guardado).
+      firstTime = !(p.getBool('destapa_tutorial_done') ?? false);
     } catch (_) {
       // Si no se puede leer, se empieza desde el nivel 1.
     }
-    game.newRound();
+    if (firstTime) {
+      game.startTutorial();
+    } else {
+      game.newRound();
+    }
     if (mounted) setState(() => loaded = true);
   }
 
@@ -184,6 +207,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   }
 
   void _tap(int i) {
+    final step = _tutorialStep;
+    if (step != null && !step.allowsTap(i)) {
+      HapticFeedback.selectionClick();
+      return;
+    }
     final v = game.flip(i);
     _lookAt = i;
     _lookTimer?.cancel();
@@ -204,12 +232,75 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       if (game.status == RoundStatus.won) _levelWon();
     }
     if (!game.playing) _save();
+    _checkStep();
     setState(() {});
+  }
+
+  /// Paso del tutorial en curso, o null fuera del tutorial.
+  TutorialStep? get _tutorialStep =>
+      game.tutorial ? kTutorialSteps[_step] : null;
+
+  /// Si el jugador ya hizo lo que pide el paso, avanza al siguiente (con una
+  /// pausa para que se vea lo que destapó).
+  void _checkStep() {
+    final step = _tutorialStep;
+    if (step == null || _stepTimer != null || !step.done(game)) return;
+    final win = step.goal == TutorialGoal.win;
+    if (win) _markTutorialDone();
+    // Al ganar, la tarjeta final sale cuando ya se fue el letrero.
+    _stepTimer = Timer(Duration(milliseconds: win ? 2400 : 700), () {
+      _stepTimer = null;
+      if (mounted) setState(() => _step++);
+    });
+  }
+
+  void _nextStep() => setState(() => _step++);
+
+  /// Empieza (o repite) el tutorial.
+  void _startTutorial() => setState(() {
+        _resetRoundFx();
+        _step = 0;
+        game.startTutorial();
+      });
+
+  /// Termina o salta el tutorial y pasa a un tablero normal.
+  void _finishTutorial() {
+    _markTutorialDone();
+    setState(() {
+      _resetRoundFx();
+      _step = 0;
+      game.endTutorial();
+    });
+    _save();
+  }
+
+  Future<void> _markTutorialDone() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setBool('destapa_tutorial_done', true);
+    } catch (_) {
+      // Guardar es opcional.
+    }
+  }
+
+  /// Quita celebraciones, letreros y miradas de la ronda anterior.
+  void _resetRoundFx() {
+    _stepTimer?.cancel();
+    _stepTimer = null;
+    _lookAt = null;
+    _lookTimer?.cancel();
+    _clearLineFx();
+    _resetBanners();
   }
 
   /// Abre el menú circular de notas alrededor de la casilla [i].
   void _openMarks(int i, Rect rect) {
     if (!game.playing || game.open[i]) return;
+    final step = _tutorialStep;
+    if (step != null && !step.allowsMark(i)) {
+      HapticFeedback.selectionClick();
+      return;
+    }
     HapticFeedback.mediumImpact();
     showRadialMarks(
       context: context,
@@ -218,6 +309,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       onToggle: (m) {
         if (game.toggleMemo(i, m)) {
           HapticFeedback.selectionClick();
+          _checkStep();
           setState(() {});
         }
       },
@@ -253,10 +345,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   }
 
   void _next() => setState(() {
-        _lookAt = null;
-        _lookTimer?.cancel();
-        _clearLineFx();
-        _resetBanners();
+        _resetRoundFx();
         game.nextRound();
       });
 
@@ -294,6 +383,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             ),
           ),
         ),
+        if (_tutorialStep case final step?)
+          Positioned.fill(child: _tutorialLayer(step)),
         Positioned.fill(
           child: AnimatedBuilder(
             animation: _winBanner,
@@ -309,6 +400,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
             builder: (context, _) => LevelBanner.failed(
               progress: _loseBanner.value,
               reduced: _reduceMotion,
+              text: _loseText,
               subtitle: _loseSubtitle,
             ),
           ),
@@ -390,8 +482,11 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                           panel(Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              _status(context),
-                              const SizedBox(height: 10),
+                              // En el tutorial la guía habla en su tarjeta.
+                              if (!game.tutorial) ...[
+                                _status(context),
+                                const SizedBox(height: 10),
+                              ],
                               _controls(context),
                               const SizedBox(height: 12),
                               _howTo(context),
@@ -548,6 +643,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   /// rebote vertical y giro leve, que se apagan hacia el final.
   Widget _shakingBoard() {
     final board = _board();
+    // La tarjeta del tutorial se acomoda respecto al tablero.
+    return CompositedTransformTarget(
+      link: _boardLink,
+      child: KeyedSubtree(key: _boardKey, child: _shakeOf(board)),
+    );
+  }
+
+  Widget _shakeOf(Widget board) {
     return AnimatedBuilder(
       animation: _shake,
       child: board,
@@ -649,7 +752,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
           ? (v == 0 ? 'Chile' : '${valueName(v)}, vale $v')
           : 'Fila ${r + 1}, columna ${c + 1}, olla tapada'
               '${notes.isEmpty ? '' : ', notas: ${notes.join(', ')}'}';
-      return FlipTile(
+      final tile = FlipTile(
         key: ValueKey('${game.roundId}-$i'),
         value: v,
         open: game.open[i],
@@ -663,17 +766,28 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         onLongPress: (rect) => _openMarks(i, rect),
         look: _lookFor(r, c),
       );
+      final step = _tutorialStep;
+      return _Spot(
+        ring: step != null && step.rings.contains(i) && !game.open[i],
+        dim: step != null && step.dims(i) && !game.open[i],
+        child: tile,
+      );
     }
     if (r < 5 || c < 5) {
       final idx = r < 5 ? game.rowIdx(r) : game.colIdx(c);
       final sum = game.sumOf(idx);
       final bombs = game.bombsOf(idx);
       final name = r < 5 ? 'Fila ${r + 1}' : 'Columna ${c + 1}';
-      return HintBox(
-        sum: sum,
-        bombs: bombs,
-        label: '$name: suma $sum, $bombs chiles, '
-            '${dangerName[Pal.dangerLevel(bombs)]}',
+      final line = r < 5 ? r : 5 + c;
+      return _Spot(
+        ring: _tutorialStep?.hints.contains(line) ?? false,
+        circle: false,
+        child: HintBox(
+          sum: sum,
+          bombs: bombs,
+          label: '$name: suma $sum, $bombs chiles, '
+              '${dangerName[Pal.dangerLevel(bombs)]}',
+        ),
       );
     }
     // La esquina queda libre: el nivel se muestra arriba, fuera del tablero.
@@ -722,6 +836,21 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   }
 
   Widget _controls(BuildContext context) {
+    final step = _tutorialStep;
+    if (step != null) {
+      // En el tutorial no se retira ni se reinicia; el botón solo se muestra
+      // (y se resalta cuando la guía lo explica).
+      if (!game.playing) return const SizedBox.shrink();
+      return _Spot(
+        ring: step.quit,
+        circle: false,
+        child: OutlinedButton(
+          onPressed: null,
+          style: _outlined(context),
+          child: const Text('Retirarse con el sazón'),
+        ),
+      );
+    }
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -758,7 +887,199 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
           icon: const Icon(Icons.restart_alt, size: 20),
           label: const Text('Empezar desde el nivel 1'),
         ),
+        TextButton.icon(
+          onPressed: _startTutorial,
+          style: TextButton.styleFrom(
+            foregroundColor: Pal.muted(context),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            textStyle:
+                GoogleFonts.figtree(fontWeight: FontWeight.w700, fontSize: 15),
+          ),
+          icon: const Icon(Icons.school_outlined, size: 20),
+          label: const Text('Ver tutorial'),
+        ),
       ],
+    );
+  }
+
+  /// Capa del tutorial: la tarjeta de la guía y, en los pasos de mensaje,
+  /// una cortina que oscurece todo menos el tablero y no deja tocar nada
+  /// fuera de la tarjeta.
+  Widget _tutorialLayer(TutorialStep step) {
+    _reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final box = _boardKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) {
+      // El tablero aún no se acomoda: se intenta en el siguiente cuadro.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+      return const SizedBox.shrink();
+    }
+    // Copia: el tamaño de otro objeto no se puede reusar tal cual.
+    final board = Size.copy(box.size);
+    final modal = step.modal;
+    final (Alignment target, Alignment follower, Offset offset) = !modal
+        ? (Alignment.topCenter, Alignment.bottomCenter, const Offset(0, -6))
+        : switch (step.card) {
+            CardSpot.top => (
+                Alignment.topCenter,
+                Alignment.topCenter,
+                const Offset(0, 14)
+              ),
+            CardSpot.bottom => (
+                Alignment.bottomCenter,
+                Alignment.bottomCenter,
+                const Offset(0, -14)
+              ),
+            CardSpot.center => (
+                Alignment.center,
+                Alignment.center,
+                Offset.zero
+              ),
+          };
+    return Stack(
+      children: [
+        if (modal) ...[
+          // Bloquea los toques fuera de la tarjeta.
+          const Positioned.fill(
+            child: ModalBarrier(dismissible: false, color: Colors.transparent),
+          ),
+          // Oscurece todo menos el tablero.
+          CompositedTransformFollower(
+            link: _boardLink,
+            showWhenUnlinked: false,
+            child: IgnorePointer(
+              child: CustomPaint(
+                size: board,
+                painter: const _SpotlightPainter(),
+              ),
+            ),
+          ),
+        ],
+        CompositedTransformFollower(
+          link: _boardLink,
+          showWhenUnlinked: false,
+          targetAnchor: target,
+          followerAnchor: follower,
+          offset: offset,
+          child: SizedBox(
+            width: board.width - 16,
+            // En cada paso la tarjeta tiembla girando de un lado a otro, como
+            // un teléfono que vibra, y se calma.
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey(_step),
+              tween: Tween(begin: 0, end: 1),
+              duration: Duration(milliseconds: _reduceMotion ? 0 : 550),
+              builder: (context, t, child) => Transform.rotate(
+                angle: t >= 1 ? 0 : sin(t * pi * 8) * 0.045 * (1 - t),
+                child: child,
+              ),
+              child: _tutorialCard(context, step),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Tarjeta de la guía del tutorial: el aguacate explica el paso.
+  Widget _tutorialCard(BuildContext context, TutorialStep step) {
+    final ink = Pal.ink(context);
+    final last = step.goal == TutorialGoal.finish;
+    final compact = TextButton.styleFrom(
+      foregroundColor: Pal.muted(context),
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      textStyle: GoogleFonts.figtree(fontWeight: FontWeight.w700, fontSize: 14),
+    );
+    return Material(
+      type: MaterialType.transparency,
+      child: Semantics(
+        liveRegion: true,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 10, 10, 6),
+          decoration: BoxDecoration(
+            color: Pal.card(context),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Pal.marigold, width: 2),
+            boxShadow: const [
+              BoxShadow(
+                  color: Color(0x59000000),
+                  blurRadius: 14,
+                  offset: Offset(0, 4)),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: CustomPaint(painter: foodPainter(3, face: true)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      step.text,
+                      style: GoogleFonts.figtree(
+                          fontSize: 14.5, height: 1.35, color: ink),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Row(
+                children: [
+                  // El grupo de la izquierda se encoge si no cabe.
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        children: [
+                          Text(
+                            'Paso ${_step + 1}/${kTutorialSteps.length}',
+                            style: GoogleFonts.figtree(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: Pal.accent(context)),
+                          ),
+                          if (!last)
+                            TextButton(
+                              onPressed: _finishTutorial,
+                              style: compact,
+                              child: const Text('Saltar tutorial'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (step.modal)
+                    FilledButton(
+                      onPressed: last ? _finishTutorial : _nextStep,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: ink,
+                        foregroundColor: Pal.page(context),
+                        visualDensity: VisualDensity.compact,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                        textStyle: GoogleFonts.figtree(
+                            fontWeight: FontWeight.w800, fontSize: 14),
+                      ),
+                      child: Text(last
+                          ? 'Empezar nivel ${game.afterTutorial}'
+                          : 'Siguiente'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -799,10 +1120,7 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     );
     if (ok != true || !mounted) return;
     setState(() {
-      _clearLineFx();
-      _resetBanners();
-      _lookAt = null;
-      _lookTimer?.cancel();
+      _resetRoundFx();
       game.restart();
     });
     _save();
@@ -816,10 +1134,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
           '(vale 3) o un chile muy picante. Al destapar un ingrediente, el '
           'sazón de la ronda se multiplica por su valor.',
       'Las pistas de cada fila y columna muestran la suma de sus valores '
-          '(en la olla) y cuántos chiles tiene (un chile dibujado por cada uno). '
-          'Su color '
-          'avisa el peligro: verde sin chiles, amarillo 1, naranja 2 y rojo '
-          '3 o más.',
+          '(en la olla) y cuántos chiles tiene (un chile dibujado por cada '
+          'uno; una palomita verde si no tiene ninguno). Su color avisa el '
+          'peligro: verde sin chiles, amarillo 1, naranja 2 y rojo 3 o más.',
       'Ganas la ronda al destapar todos los elotes y aguacates, y subes de '
           'nivel. Si te toca un chile pierdes el sazón de la ronda y se '
           'muestran todos los chiles en rojo. Si destapaste menos ollas que '
@@ -853,4 +1170,79 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       ),
     );
   }
+}
+
+/// Resalta (aro dorado) o atenúa una olla, pista o botón durante el
+/// tutorial. Siempre arma los mismos widgets, para que las ollas no se
+/// vuelvan a crear al cambiar de paso.
+class _Spot extends StatelessWidget {
+  const _Spot({
+    required this.child,
+    this.ring = false,
+    this.dim = false,
+    this.circle = true,
+  });
+
+  final Widget child;
+  final bool ring;
+  final bool dim;
+  final bool circle;
+
+  @override
+  Widget build(BuildContext context) {
+    const d = Duration(milliseconds: 220);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        AnimatedOpacity(opacity: dim ? 0.4 : 1, duration: d, child: child),
+        Positioned(
+          left: -3,
+          top: -3,
+          right: -3,
+          bottom: -3,
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: ring ? 1 : 0,
+              duration: d,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: circle ? BoxShape.circle : BoxShape.rectangle,
+                  borderRadius: circle ? null : BorderRadius.circular(14),
+                  border: Border.all(color: Pal.marigold, width: 3),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Pal.marigold.withValues(alpha: 0.55),
+                      blurRadius: 10,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Cortina oscura alrededor del tablero, con un hueco del tamaño del
+/// tablero para que se vea sin oscurecer.
+class _SpotlightPainter extends CustomPainter {
+  const _SpotlightPainter();
+
+  @override
+  void paint(Canvas c, Size s) {
+    final hole =
+        RRect.fromRectAndRadius(Offset.zero & s, const Radius.circular(10));
+    c.drawPath(
+      Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(Rect.fromLTRB(-4000, -4000, s.width + 4000, s.height + 4000))
+        ..addRRect(hole),
+      Paint()..color = const Color(0x8C000000),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpotlightPainter old) => false;
 }

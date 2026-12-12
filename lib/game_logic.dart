@@ -93,6 +93,16 @@ const Map<int, List<List<int>>> kLevels = {
   ],
 };
 
+/// Tablero fijo del tutorial (nivel 0): siempre el mismo, y se puede
+/// resolver sin adivinar. 2 elotes, 1 aguacate y 2 chiles.
+const kTutorialBoard = [
+  1, 1, 1, 1, 1, //
+  1, 2, 1, 1, 1, //
+  0, 1, 3, 1, 0, //
+  1, 1, 1, 1, 2, //
+  1, 1, 1, 1, 1, //
+];
+
 /// Estado y reglas del juego, sin nada de interfaz.
 /// El tablero es una lista de 25 valores: 0 = chile (la "bomba"),
 /// 1 = frijol, 2 = elote, 3 = aguacate.
@@ -127,9 +137,34 @@ class Game {
   Tone tone = Tone.neutral;
 
   bool get playing => status == RoundStatus.playing;
+
+  /// El nivel 0 es el tutorial: tablero fijo, un chile no termina la ronda
+  /// y su sazón no cuenta para el total.
+  bool get tutorial => level == 0;
+
+  /// Nivel al que se va al terminar o saltar el tutorial.
+  int afterTutorial = 1;
+
+  /// Empieza el tutorial; al terminarlo se regresa al nivel que se tenía.
+  void startTutorial() {
+    if (!tutorial) afterTutorial = max(1, shownLevel);
+    level = 0;
+    newRound();
+  }
+
+  /// Sale del tutorial (terminado o saltado) y reparte un tablero normal.
+  void endTutorial() {
+    level = afterTutorial;
+    newRound();
+  }
+
   int get shownLevel => playing ? level : nextLevel;
 
   void newRound() {
+    if (tutorial) {
+      _deal(List.of(kTutorialBoard));
+      return;
+    }
     final configs = kLevels[level]!;
     final cfg = configs[_rng.nextInt(configs.length)];
     final vals = <int>[
@@ -141,6 +176,10 @@ class Game {
       vals.add(1);
     }
     vals.shuffle(_rng);
+    _deal(vals);
+  }
+
+  void _deal(List<int> vals) {
     board = vals;
     open = List.filled(25, false);
     memo = List.generate(25, (_) => <Mark>{});
@@ -197,6 +236,12 @@ class Game {
     open[i] = true;
     if (v == 0) {
       hitIndex = i;
+      if (tutorial) {
+        // En el tutorial el chile solo se muestra: se sigue jugando.
+        message = '¡Uy, un chile! Intenta en otro lado.';
+        tone = Tone.bad;
+        return v;
+      }
       _end(RoundStatus.lost);
       return v;
     }
@@ -233,13 +278,17 @@ class Game {
   }
 
   void quit() {
-    if (playing && round > 0) _end(RoundStatus.quit);
+    if (playing && round > 0 && !tutorial) _end(RoundStatus.quit);
   }
 
   void _end(RoundStatus type) {
     status = type;
     final dropTo = flipped < level ? max(1, flipped) : level;
     switch (type) {
+      case RoundStatus.won when tutorial:
+        nextLevel = afterTutorial;
+        message = '¡Tutorial completado! Ya sabes cocinar.';
+        tone = Tone.good;
       case RoundStatus.won:
         total += round;
         nextLevel = min(8, level + 1);
