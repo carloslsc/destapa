@@ -31,7 +31,7 @@ pista   4/1  6/0  7/0  5/0  5/1
 |---|---|---|
 | 1 | Bienvenida y meta (los frijoles no hace falta destaparlos) | Siguiente |
 | 2 | Valores y sazón que se multiplica | Siguiente |
-| 3 | Cómo leer una pista (fila 1, palomita verde) | Siguiente |
+| 3 | Cómo leer una pista (fila 1, chile con la señal de prohibido) | Siguiente |
 | 4 | Fila sin chiles = segura | Destapar una olla de la fila 1 |
 | 5 | Suma 5 en 5 ollas = puros frijoles | Siguiente |
 | 6 | Columna 3: sin chiles y suma 7 = hay premio | Destapar la columna 3 (aguacate y columna completa) |

@@ -181,7 +181,7 @@ class _GameScreenState extends State<GameScreen>
     }
     _loseTimer?.cancel();
     _loseTimer = Timer(Duration(milliseconds: _reduceMotion ? 0 : 450), () {
-      if (mounted) _loseBanner.forward(from: 0);
+      if (mounted) _showBanner(_loseBanner);
     });
   }
 
@@ -371,8 +371,46 @@ class _GameScreenState extends State<GameScreen>
       HapticFeedback.heavyImpact();
       audio.play(Sfx.nivel);
       _greenFlash.forward(from: 0);
-      _winBanner.forward(from: 0);
+      _showBanner(_winBanner);
     });
+  }
+
+  /// Muestra un letrero de nivel. Al terminar la ronda se queda a la mitad
+  /// de su animación (fijo, con su botón); en el tutorial entra y se va.
+  void _showBanner(AnimationController banner) {
+    if (game.tutorial || game.playing) {
+      banner.forward(from: 0);
+    } else {
+      banner
+        ..value = 0
+        ..animateTo(0.5);
+    }
+  }
+
+  /// Botón al centro, debajo del letrero de fin de ronda.
+  Widget? _bannerAction(bool won) {
+    if (game.playing || game.tutorial) return null;
+    final up = game.nextLevel > game.level;
+    final label =
+        won ? (up ? 'Siguiente nivel' : 'Siguiente ronda') : 'Jugar otra vez';
+    return FilledButton.icon(
+      onPressed: _next,
+      icon: Icon(won ? Icons.arrow_forward_rounded : Icons.replay_rounded),
+      label: Text(label),
+      style: FilledButton.styleFrom(
+        backgroundColor: Pal.cream,
+        foregroundColor: const Color(0xFF3B2314),
+        elevation: 6,
+        shadowColor: const Color(0x99000000),
+        padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: won ? levelWinGreen : levelLostRed, width: 3),
+        ),
+        textStyle:
+            GoogleFonts.figtree(fontWeight: FontWeight.w800, fontSize: 18),
+      ),
+    );
   }
 
   /// Dirección (en pantalla) de la olla [r], [c] hacia la última tocada;
@@ -441,6 +479,7 @@ class _GameScreenState extends State<GameScreen>
             builder: (context, _) => LevelBanner(
               progress: _winBanner.value,
               reduced: _reduceMotion,
+              action: _bannerAction(true),
             ),
           ),
         ),
@@ -452,6 +491,7 @@ class _GameScreenState extends State<GameScreen>
               reduced: _reduceMotion,
               text: _loseText,
               subtitle: _loseSubtitle,
+              action: _bannerAction(false),
             ),
           ),
         ),
@@ -1102,7 +1142,9 @@ class _GameScreenState extends State<GameScreen>
       spacing: 8,
       runSpacing: 8,
       children: [
-        if (!game.playing)
+        // Al ganar o perder, el botón va al centro, con el letrero; aquí solo
+        // queda para cuando el jugador se retira.
+        if (game.status == RoundStatus.quit)
           FilledButton(
             onPressed: _next,
             style: FilledButton.styleFrom(
@@ -1360,7 +1402,7 @@ class _GameScreenState extends State<GameScreen>
           'sazón de la ronda se multiplica por su valor.',
       'Las pistas de cada fila y columna muestran la suma de sus valores '
           '(en la olla) y cuántos chiles tiene (un chile dibujado por cada '
-          'uno; una palomita verde si no tiene ninguno). Su color avisa el '
+          'uno; un chile con la señal de prohibido si no tiene ninguno). Su color avisa el '
           'peligro: verde sin chiles, amarillo 1, naranja 2 y rojo 3 o más.',
       'Ganas la ronda al destapar todos los elotes y aguacates, y subes de '
           'nivel. Si te toca un chile pierdes el sazón de la ronda y se '

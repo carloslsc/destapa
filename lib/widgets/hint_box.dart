@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -99,8 +101,8 @@ class _SumGlyph extends StatelessWidget {
 }
 
 /// Chiles de la línea: un chile dibujado por cada uno (en una fila hasta 3;
-/// con 4 o 5, en dos filas). Sin chiles, una palomita blanca en un círculo
-/// verde: una forma distinta a la del chile, para no depender del color.
+/// con 4 o 5, en dos filas). Sin chiles, el chile con la señal de prohibido
+/// encima: se distingue por la forma, sin depender del color.
 class _BombGlyph extends StatelessWidget {
   const _BombGlyph(
       {required this.bombs, required this.size, required this.ink});
@@ -130,12 +132,19 @@ class _BombGlyph extends StatelessWidget {
         );
 
     if (bombs <= 0) {
+      // Sin chiles: el chile con la señal de prohibido encima.
       final s = size * 0.3;
-      return SizedBox(
+      return pill(SizedBox(
         width: s,
         height: s,
-        child: const CustomPaint(painter: _SafePainter()),
-      );
+        child: Stack(
+          children: [
+            Padding(padding: EdgeInsets.all(s * 0.12), child: _chile(s)),
+            const Positioned.fill(
+                child: CustomPaint(painter: _NoSignPainter())),
+          ],
+        ),
+      ));
     }
     final s = switch (bombs) {
       1 => size * 0.28,
@@ -155,32 +164,32 @@ class _BombGlyph extends StatelessWidget {
   }
 }
 
-/// "Sin chiles": círculo verde oscuro con borde crema y palomita blanca.
-class _SafePainter extends CustomPainter {
-  const _SafePainter();
+/// Señal de prohibido (círculo rojo cruzado) que va encima del chile en
+/// "sin chiles".
+class _NoSignPainter extends CustomPainter {
+  const _NoSignPainter();
 
   @override
   void paint(Canvas c, Size s) {
     final ctr = s.center(Offset.zero);
-    final r = s.shortestSide / 2;
-    c.drawCircle(
-        ctr + Offset(0, r * 0.08), r, Paint()..color = const Color(0x40000000));
-    c.drawCircle(ctr, r, Paint()..color = const Color(0xFFFFF4E0));
-    c.drawCircle(ctr, r * 0.84, Paint()..color = const Color(0xFF1E7A3C));
-    c.drawPath(
-      Path()
-        ..moveTo(ctr.dx - r * 0.42, ctr.dy + r * 0.02)
-        ..lineTo(ctr.dx - r * 0.12, ctr.dy + r * 0.32)
-        ..lineTo(ctr.dx + r * 0.44, ctr.dy - r * 0.3),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = r * 0.24
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..color = Colors.white,
-    );
+    final r = s.shortestSide / 2 * 0.86;
+    final w = r * 0.2;
+    final red = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w
+      ..color = const Color(0xFFD7262E);
+    final outline = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w + 2.2
+      ..color = const Color(0xFFFFF4E0);
+    // La raya va de arriba a la izquierda hacia abajo a la derecha.
+    final d = Offset(cos(pi / 4), sin(pi / 4)) * (r - w / 2);
+    for (final p in [outline, red]) {
+      c.drawCircle(ctr, r, p);
+      c.drawLine(ctr - d, ctr + d, p);
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _SafePainter old) => false;
+  bool shouldRepaint(covariant _NoSignPainter old) => false;
 }

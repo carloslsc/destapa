@@ -114,7 +114,8 @@ final kTutorialSteps = <TutorialStep>[
   const TutorialStep(
     text: 'Mira la pista de la fila 1, a la derecha. El número en la olla es '
         'la suma de los ingredientes de la fila y abajo se cuentan sus '
-        'chiles. Esta no tiene ninguno: por eso lleva la palomita verde.',
+        'chiles. Esta no tiene ninguno: por eso lleva el chile con la señal '
+        'de prohibido.',
     hints: {0},
     card: CardSpot.bottom,
   ),

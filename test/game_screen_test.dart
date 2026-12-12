@@ -46,10 +46,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
     expect(find.text('¡Nivel fallido!'), findsOneWidget);
 
-    // Deja terminar todas las animaciones; el letrero se va solo.
+    // El letrero se queda, con el botón para jugar otra vez.
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(milliseconds: 16));
+    expect(find.text('¡Nivel fallido!'), findsOneWidget);
+    expect(find.text('Jugar otra vez'), findsOneWidget);
+    await tester.tap(find.text('Jugar otra vez'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
     expect(find.text('¡Nivel fallido!'), findsNothing);
+    expect(
+        find.byWidgetPredicate((w) => w is FlipTile && w.open), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('Al ganar el nivel aparece "¡Nivel completado!"', (tester) async {
@@ -75,10 +83,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
     expect(find.text('¡Nivel completado!'), findsOneWidget);
 
-    // El letrero se va solo.
+    // El letrero se queda, con el botón al siguiente nivel.
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(milliseconds: 16));
+    expect(find.text('¡Nivel completado!'), findsOneWidget);
+    expect(find.text('Siguiente nivel'), findsOneWidget);
+    await tester.tap(find.text('Siguiente nivel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
     expect(find.text('¡Nivel completado!'), findsNothing);
+    expect(find.text('2'), findsWidgets); // nivel 2 en el marcador
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('El botón de empezar desde el nivel 1 pide confirmación',
