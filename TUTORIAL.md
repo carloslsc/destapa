@@ -39,6 +39,6 @@ pista   4/1  6/0  7/0  5/0  5/1
 | 8 | Notas: mantener presionado y elegir chile | Anotar chile en las ollas 3-1 y 3-5 |
 | 9 | Las demás de la fila 3 son seguras | Destapar 3-2 y 3-4 (fila completa) |
 | 10 | Cruzar pistas: fila 2 y columna 2 | Destapar 2-2 (elote) |
-| 11 | Retirarse con el sazón y qué pasa con un chile | Siguiente |
+| 11 | Qué pasa si destapas un chile | Siguiente |
 | 12 | El último elote, sin ayuda | Encontrar el elote 4-5 |
 | 13 | Cierre | Empezar nivel 1 |

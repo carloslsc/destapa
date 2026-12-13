@@ -3,24 +3,31 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'audio.dart';
 import 'game_logic.dart';
+import 'menus.dart';
 import 'palette.dart';
+import 'settings.dart';
 import 'tutorial.dart';
 import 'widgets/backgrounds.dart';
 import 'widgets/chile_flash.dart';
 import 'widgets/flip_tile.dart';
 import 'widgets/food_painters.dart';
+import 'widgets/game_ui.dart';
 import 'widgets/hint_box.dart';
 import 'widgets/level_banner.dart';
 import 'widgets/line_celebration.dart';
 import 'widgets/radial_marks.dart';
+import 'widgets/table_painter.dart';
+import 'widgets/themed_box.dart';
+import 'fonts.dart';
 
 class GameScreen extends StatefulWidget {
-  const GameScreen({super.key});
+  const GameScreen({super.key, this.tutorial = false});
+
+  /// Empieza por el tutorial aunque ya se haya visto ("Ver tutorial" en el
+  /// menú principal).
+  final bool tutorial;
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -30,8 +37,7 @@ class GameScreen extends StatefulWidget {
 /// regresar a ver al frente.
 const lookAtDuration = Duration(milliseconds: 1300);
 
-class _GameScreenState extends State<GameScreen>
-    with TickerProviderStateMixin, WidgetsBindingObserver {
+class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   final audio = GameAudio.shared;
 
   final game = Game();
@@ -90,26 +96,11 @@ class _GameScreenState extends State<GameScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _load();
-  }
-
-  /// La música se pausa con la app en segundo plano o la pestaña oculta.
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    switch (state) {
-      case AppLifecycleState.resumed:
-        audio.back();
-      case AppLifecycleState.paused || AppLifecycleState.hidden:
-        audio.leave();
-      default:
-        break;
-    }
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _lookTimer?.cancel();
     _hitTimer?.cancel();
     _shake.dispose();
@@ -200,25 +191,16 @@ class _GameScreenState extends State<GameScreen>
   }
 
   Future<void> _load() async {
-    var firstTime = false;
-    try {
-      final p = await SharedPreferences.getInstance();
-      game.level = (p.getInt('destapa_level') ?? 1).clamp(1, 8).toInt();
-      game.total = p.getInt('destapa_total') ?? 0;
-      _backdrop = GameBackdropInfo.fromName(p.getString('destapa_backdrop'));
-      audio.musicVolume =
-          p.getDouble('destapa_music_volume') ?? GameAudio.defaultMusicVolume;
-      audio.sfxVolume =
-          p.getDouble('destapa_sfx_volume') ?? GameAudio.defaultSfxVolume;
-      audio.muted = p.getBool('destapa_muted') ?? false;
-      audio.track = MusicTrack.fromName(p.getString('destapa_music_track'));
-      // La primera vez que se abre el juego en este dispositivo o navegador
-      // empieza con el tutorial (y al terminarlo regresa al nivel guardado).
-      firstTime = !(p.getBool('destapa_tutorial_done') ?? false);
-    } catch (_) {
-      // Si no se puede leer, se empieza desde el nivel 1.
-    }
-    if (firstTime) {
+    // Si no se puede leer, se empieza desde el nivel 1.
+    final p = await Prefs.get();
+    await Prefs.loadAudio(audio);
+    game.level = (p?.getInt(Prefs.level) ?? 1).clamp(1, 8).toInt();
+    game.total = p?.getInt(Prefs.total) ?? 0;
+    _backdrop = GameBackdropInfo.fromName(p?.getString(Prefs.backdrop));
+    // La primera partida en este dispositivo o navegador empieza con el
+    // tutorial (y al terminarlo regresa al nivel guardado).
+    final firstTime = p != null && !(p.getBool(Prefs.tutorialDone) ?? false);
+    if (firstTime || widget.tutorial) {
       game.startTutorial();
     } else {
       game.newRound();
@@ -229,13 +211,8 @@ class _GameScreenState extends State<GameScreen>
   }
 
   Future<void> _save() async {
-    try {
-      final p = await SharedPreferences.getInstance();
-      await p.setInt('destapa_level', game.nextLevel);
-      await p.setInt('destapa_total', game.total);
-    } catch (_) {
-      // Guardar es opcional; el juego sigue igual.
-    }
+    await Prefs.save(Prefs.level, game.nextLevel);
+    await Prefs.save(Prefs.total, game.total);
   }
 
   void _tap(int i) {
@@ -316,14 +293,7 @@ class _GameScreenState extends State<GameScreen>
     _save();
   }
 
-  Future<void> _markTutorialDone() async {
-    try {
-      final p = await SharedPreferences.getInstance();
-      await p.setBool('destapa_tutorial_done', true);
-    } catch (_) {
-      // Guardar es opcional.
-    }
-  }
+  Future<void> _markTutorialDone() => Prefs.save(Prefs.tutorialDone, true);
 
   /// Quita celebraciones, letreros y miradas de la ronda anterior.
   void _resetRoundFx() {
@@ -360,12 +330,6 @@ class _GameScreenState extends State<GameScreen>
     );
   }
 
-  void _quit() {
-    game.quit();
-    _save();
-    setState(() {});
-  }
-
   /// Destello verde y letrero al completar el nivel, después de que se vean
   /// la tapa volando y la celebración de la última línea.
   void _levelWon() {
@@ -396,8 +360,7 @@ class _GameScreenState extends State<GameScreen>
   String get _nextLabel => switch (game.status) {
         RoundStatus.won =>
           game.nextLevel > game.level ? 'Siguiente nivel' : 'Siguiente ronda',
-        RoundStatus.lost => 'Jugar otra vez',
-        _ => 'Jugar otra ronda',
+        _ => 'Jugar otra vez',
       };
 
   IconData get _nextIcon => game.status == RoundStatus.won
@@ -421,47 +384,103 @@ class _GameScreenState extends State<GameScreen>
   /// el mapa.
   Widget? _bannerAction(bool won) {
     if (game.playing || game.tutorial || _viewingMap) return null;
-    final edge = won ? levelWinGreen : levelLostRed;
-    const brown = Color(0xFF3B2314);
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: BorderSide(color: edge, width: 3),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ChunkyButton(
+            label: _nextLabel,
+            icon: _nextIcon,
+            colors: won ? ButtonColors.green : ButtonColors.orange,
+            expand: false,
+            onPressed: _next,
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              ChunkyButton(
+                label: 'Ver el mapa',
+                icon: Icons.map_rounded,
+                colors: ButtonColors.cream,
+                size: ChunkySize.small,
+                expand: false,
+                onPressed: _viewMap,
+              ),
+              if (Navigator.canPop(context))
+                ChunkyButton(
+                  label: 'Menú principal',
+                  icon: Icons.home_rounded,
+                  colors: ButtonColors.cream,
+                  size: ChunkySize.small,
+                  expand: false,
+                  onPressed: _goHome,
+                ),
+            ],
+          ),
+        ],
+      ),
     );
-    final text = GoogleFonts.figtree(fontWeight: FontWeight.w800, fontSize: 18);
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: 12,
-      runSpacing: 10,
-      children: [
-        FilledButton.icon(
-          onPressed: _next,
-          icon: Icon(_nextIcon),
-          label: Text(_nextLabel),
-          style: FilledButton.styleFrom(
-            backgroundColor: Pal.cream,
-            foregroundColor: brown,
-            elevation: 6,
-            shadowColor: const Color(0x99000000),
-            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 16),
-            shape: shape,
-            textStyle: text,
+  }
+
+  /// La ronda terminó y el jugador está viendo el mapa: los botones para
+  /// seguir van en una barra fija abajo de la pantalla, siempre visible
+  /// aunque el tablero no quepa.
+  bool get _endBar => !game.playing && !game.tutorial && _viewingMap;
+
+  Widget _endActions(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: _reduceMotion ? 0 : 260),
+      curve: Curves.easeOutBack,
+      builder: (context, t, child) =>
+          Transform.translate(offset: Offset(0, 90 * (1 - t)), child: child),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x00000000), Color(0x8C000000)],
           ),
         ),
-        FilledButton.icon(
-          onPressed: _viewMap,
-          icon: const Icon(Icons.map_rounded),
-          label: const Text('Ver el mapa'),
-          style: FilledButton.styleFrom(
-            backgroundColor: Pal.cream.withValues(alpha: 0.92),
-            foregroundColor: brown,
-            elevation: 6,
-            shadowColor: const Color(0x99000000),
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-            shape: shape,
-            textStyle: text,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 28, 16, 14),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ChunkyButton(
+                        label: _nextLabel,
+                        icon: _nextIcon,
+                        colors: game.status == RoundStatus.won
+                            ? ButtonColors.green
+                            : ButtonColors.orange,
+                        onPressed: _next,
+                      ),
+                    ),
+                    if (Navigator.canPop(context)) ...[
+                      const SizedBox(width: 12),
+                      ChunkyIconButton(
+                        icon: Icons.home_rounded,
+                        tooltip: 'Menú principal',
+                        size: 54,
+                        onPressed: _goHome,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -479,15 +498,68 @@ class _GameScreenState extends State<GameScreen>
         game.nextRound();
       });
 
+  /// Salir ahora haría perder el sazón de la ronda en curso.
+  bool get _roundAtStake => game.playing && !game.tutorial && game.round > 0;
+
   @override
   Widget build(BuildContext context) {
-    // Cualquier toque puede arrancar la música (los navegadores no dejan
-    // sonar nada antes del primer toque).
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => audio.userGesture(),
-      child: _layers(context),
+    // Con el botón de atrás a media ronda se pregunta antes de salir.
+    return PopScope(
+      canPop: !_roundAtStake,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _goHome();
+      },
+      // Material: da estilo de texto a los letreros que van encima del
+      // Scaffold (sin él, Flutter los subraya en amarillo).
+      child: Material(
+        type: MaterialType.transparency,
+        child: _layers(context),
+      ),
     );
+  }
+
+  /// Regresa al menú principal (si se llegó desde ahí), con confirmación si
+  /// hay sazón en juego.
+  Future<void> _goHome() async {
+    final nav = Navigator.of(context);
+    if (!nav.canPop()) return;
+    if (_roundAtStake) {
+      final ok = await showGamePanel<bool>(
+        context: context,
+        builder: (context) => GamePanel(
+          title: '¿Salir?',
+          icon: Icons.home_rounded,
+          onClose: () => Navigator.pop(context, false),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Si sales ahora pierdes el sazón de esta ronda '
+                '(${game.round}).',
+                textAlign: TextAlign.center,
+                style: GameFonts.body(
+                    fontSize: 16, height: 1.4, color: PanelPal.ink),
+              ),
+              const SizedBox(height: 18),
+              ChunkyButton(
+                label: 'Seguir jugando',
+                icon: Icons.play_arrow_rounded,
+                onPressed: () => Navigator.pop(context, false),
+              ),
+              const SizedBox(height: 12),
+              ChunkyButton(
+                label: 'Salir al menú',
+                icon: Icons.home_rounded,
+                colors: ButtonColors.red,
+                onPressed: () => Navigator.pop(context, true),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    nav.pop();
   }
 
   Widget _layers(BuildContext context) {
@@ -547,6 +619,13 @@ class _GameScreenState extends State<GameScreen>
             ),
           ),
         ),
+        if (_endBar)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: _endActions(context),
+          ),
       ],
     );
   }
@@ -560,18 +639,8 @@ class _GameScreenState extends State<GameScreen>
   Widget _page(BuildContext context) {
     final classic = _backdrop == GameBackdrop.classic;
     final page = Builder(builder: (context) {
-      final ink = Pal.ink(context);
-      Widget panel(Widget child) => classic
-          ? child
-          : Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              decoration: BoxDecoration(
-                color: Pal.card(context).withValues(alpha: 0.86),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: child,
-            );
+      Widget panel(Widget child) =>
+          ThemedBox(style: _backdrop, width: double.infinity, child: child);
       return Scaffold(
         backgroundColor: classic ? Pal.page(context) : Colors.transparent,
         body: SafeArea(
@@ -580,7 +649,8 @@ class _GameScreenState extends State<GameScreen>
               : Align(
                   alignment: Alignment.topCenter,
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
+                    padding:
+                        EdgeInsets.fromLTRB(16, 18, 16, _endBar ? 120 : 28),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 460),
                       child: Column(
@@ -591,30 +661,33 @@ class _GameScreenState extends State<GameScreen>
                             children: [
                               Row(
                                 children: [
-                                  Expanded(
-                                    child: Text(
-                                      'Destapa',
-                                      style: GoogleFonts.bungee(
-                                          fontSize: 42, height: 1, color: ink),
+                                  const Expanded(
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: OutlinedTitle('Destapa',
+                                            fontSize: 40),
+                                      ),
                                     ),
                                   ),
-                                  IconButton(
+                                  ChunkyIconButton(
                                     onPressed: _toggleMute,
                                     tooltip: audio.muted
                                         ? 'Activar sonido'
                                         : 'Silenciar',
-                                    color: ink,
-                                    iconSize: 26,
-                                    icon: Icon(audio.muted
-                                        ? Icons.volume_off_outlined
-                                        : Icons.volume_up_outlined),
+                                    size: 42,
+                                    icon: audio.muted
+                                        ? Icons.volume_off_rounded
+                                        : Icons.volume_up_rounded,
                                   ),
-                                  IconButton(
+                                  const SizedBox(width: 8),
+                                  ChunkyIconButton(
                                     onPressed: _openSettings,
                                     tooltip: 'Ajustes',
-                                    color: ink,
-                                    iconSize: 26,
-                                    icon: const Icon(Icons.settings_outlined),
+                                    size: 42,
+                                    colors: ButtonColors.orange,
+                                    icon: Icons.settings_rounded,
                                   ),
                                 ],
                               ),
@@ -622,7 +695,7 @@ class _GameScreenState extends State<GameScreen>
                               Text(
                                 'Destapa todos los elotes y aguacates sin '
                                 'toparte un chile.',
-                                style: GoogleFonts.figtree(
+                                style: GameFonts.body(
                                     fontSize: 15, color: Pal.muted(context)),
                               ),
                             ],
@@ -631,18 +704,11 @@ class _GameScreenState extends State<GameScreen>
                           _scoreBar(context),
                           const SizedBox(height: 10),
                           _shakingBoard(),
-                          const SizedBox(height: 14),
-                          panel(Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // En el tutorial la guía habla en su tarjeta.
-                              if (!game.tutorial) ...[
-                                _status(context),
-                                const SizedBox(height: 10),
-                              ],
-                              _controls(context),
-                            ],
-                          )),
+                          // En el tutorial la guía habla en su tarjeta.
+                          if (!game.tutorial) ...[
+                            const SizedBox(height: 14),
+                            panel(_status(context)),
+                          ],
                         ],
                       ),
                     ),
@@ -661,306 +727,131 @@ class _GameScreenState extends State<GameScreen>
     );
   }
 
-  Future<void> _savePref(String key, Object value) async {
-    try {
-      final p = await SharedPreferences.getInstance();
-      switch (value) {
-        case final bool v:
-          await p.setBool(key, v);
-        case final double v:
-          await p.setDouble(key, v);
-        case final String v:
-          await p.setString(key, v);
-      }
-    } catch (_) {
-      // Guardar es opcional.
-    }
-  }
-
   void _toggleMute() {
     setState(() => audio.setMuted(!audio.muted));
-    _savePref('destapa_muted', audio.muted);
+    Prefs.save(Prefs.muted, audio.muted);
   }
 
-  /// Menú de ajustes (botón de engrane), al centro de la pantalla.
+  /// Menú de pausa (botón de engrane), estilo videojuego: seguir jugando,
+  /// audio, fondo, ayuda, tutorial, empezar de cero y menú principal.
   Future<void> _openSettings() async {
-    final action = await showDialog<String>(
+    final home = Navigator.of(context).canPop();
+    final action = await showGamePanel<String>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) {
-          final ink = Pal.ink(context);
-          final muted = Pal.muted(context);
-          TextStyle label([double size = 15]) => GoogleFonts.figtree(
-              fontSize: size, fontWeight: FontWeight.w700, color: ink);
-          Widget section(String text) => Padding(
-                padding: const EdgeInsets.fromLTRB(4, 14, 4, 4),
-                child: Text(text.toUpperCase(),
-                    style: GoogleFonts.figtree(
-                        fontSize: 12,
-                        letterSpacing: 0.8,
-                        fontWeight: FontWeight.w800,
-                        color: Pal.accent(context))),
-              );
-          Widget slider(String name, IconData icon, double value,
-              ValueChanged<double> onChanged, ValueChanged<double> onEnd) {
-            return Row(
-              children: [
-                Icon(icon, color: ink, size: 22),
-                const SizedBox(width: 8),
-                SizedBox(width: 64, child: Text(name, style: label(14))),
-                Expanded(
-                  child: Slider(
-                    value: value,
-                    activeColor: Pal.marigold,
-                    label: '${(value * 100).round()} %',
-                    divisions: 20,
-                    semanticFormatterCallback: (v) =>
-                        '$name ${(v * 100).round()} por ciento',
-                    onChanged: onChanged,
-                    onChangeEnd: onEnd,
-                  ),
-                ),
-              ],
+      builder: (context) {
+        Widget tile(IconData icon, String label, ButtonColors colors,
+                VoidCallback? onPressed) =>
+            Expanded(
+              child: ChunkyButton(
+                label: label,
+                icon: icon,
+                colors: colors,
+                vertical: true,
+                onPressed: onPressed,
+              ),
             );
-          }
-
-          Widget option(IconData icon, String title, String value,
-              {String? subtitle, bool enabled = true, Color? color}) {
-            return ListTile(
-              enabled: enabled,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-              leading: Icon(icon, color: enabled ? (color ?? ink) : null),
-              title: Text(title,
-                  style: label().copyWith(
-                      color: enabled
-                          ? (color ?? ink)
-                          : muted.withValues(alpha: 0.5))),
-              subtitle: subtitle == null
-                  ? null
-                  : Text(subtitle,
-                      style: GoogleFonts.figtree(fontSize: 13, color: muted)),
-              onTap: () => Navigator.pop(context, value),
-            );
-          }
-
-          return Dialog(
-            backgroundColor: Pal.card(context),
-            insetPadding: const EdgeInsets.all(20),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        return GamePanel(
+          title: 'Pausa',
+          icon: Icons.pause_rounded,
+          onClose: () => Navigator.pop(context),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ChunkyButton(
+                label: 'Continuar',
+                icon: Icons.play_arrow_rounded,
+                size: ChunkySize.big,
+                onPressed: () => Navigator.pop(context),
+              ),
+              const SizedBox(height: 18),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        Icon(Icons.settings_outlined, color: ink),
-                        const SizedBox(width: 8),
-                        Text('Ajustes',
-                            style: GoogleFonts.figtree(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                color: ink)),
-                      ],
-                    ),
-                    section('Volumen'),
-                    slider(
-                        'Música', Icons.music_note_outlined, audio.musicVolume,
-                        (v) {
-                      setLocal(() => audio.setMusicVolume(v));
-                    }, (v) => _savePref('destapa_music_volume', v)),
-                    slider('Efectos', Icons.graphic_eq, audio.sfxVolume, (v) {
-                      setLocal(() => audio.setSfxVolume(v));
-                    }, (v) {
-                      // Se escucha cómo quedó.
-                      audio.play(Sfx.elote);
-                      _savePref('destapa_sfx_volume', v);
-                    }),
-                    if (audio.muted)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: Text(
-                          'El sonido está silenciado (botón de la bocina).',
-                          style: GoogleFonts.figtree(
-                              fontSize: 13, color: Pal.bad(context)),
-                        ),
-                      ),
-                    section('Música de fondo'),
-                    for (final t in MusicTrack.values)
-                      ListTile(
-                        contentPadding:
-                            const EdgeInsets.symmetric(horizontal: 4),
-                        leading: Icon(
-                          t == audio.track
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_unchecked,
-                          color: t == audio.track ? Pal.marigold : muted,
-                        ),
-                        title: Text(t.title, style: label()),
-                        subtitle: Text(t.description,
-                            style: GoogleFonts.figtree(
-                                fontSize: 13, color: muted)),
-                        onTap: () {
-                          setLocal(() => audio.setTrack(t));
-                          _savePref('destapa_music_track', t.name);
-                        },
-                      ),
-                    section('Juego'),
-                    option(
-                        Icons.palette_outlined, 'Fondo de pantalla', 'backdrop',
-                        subtitle: _backdrop.title),
-                    option(Icons.school_outlined, 'Ver tutorial', 'tutorial'),
-                    option(Icons.help_outline, 'Cómo se juega', 'howto'),
-                    option(Icons.restart_alt, 'Empezar desde cero', 'restart',
-                        subtitle: 'Regresa al nivel 1 y borra el sazón total',
-                        enabled: game.hasProgress,
-                        color: Pal.bad(context)),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        style: TextButton.styleFrom(foregroundColor: ink),
-                        child: const Text('Cerrar'),
-                      ),
-                    ),
+                    tile(Icons.volume_up_rounded, 'Audio',
+                        ButtonColors.turquoise, () => showAudioPanel(context)),
+                    const SizedBox(width: 12),
+                    tile(Icons.palette_rounded, 'Fondo de pantalla',
+                        ButtonColors.pink, _chooseBackdrop),
                   ],
                 ),
               ),
-            ),
-          );
-        },
-      ),
-    );
-    if (!mounted) return;
-    setState(() {}); // por si cambió el volumen o el silencio
-    switch (action) {
-      case 'backdrop':
-        await _chooseBackdrop();
-      case 'tutorial':
-        _startTutorial();
-      case 'howto':
-        await _showHowTo();
-      case 'restart':
-        await _confirmRestart();
-    }
-  }
-
-  /// Menú para elegir el fondo del juego.
-  Future<void> _chooseBackdrop() async {
-    final chosen = await showModalBottomSheet<GameBackdrop>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      backgroundColor: Pal.card(context),
-      builder: (context) {
-        final ink = Pal.ink(context);
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Fondo del juego',
-                  style: GoogleFonts.figtree(
-                      fontWeight: FontWeight.w800, fontSize: 20, color: ink),
+              const SizedBox(height: 12),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    tile(Icons.help_rounded, 'Cómo se juega',
+                        ButtonColors.orange, () => showHowToPanel(context)),
+                    const SizedBox(width: 12),
+                    tile(
+                        Icons.school_rounded,
+                        'Ver tutorial',
+                        ButtonColors.orange,
+                        () => Navigator.pop(context, 'tutorial')),
+                  ],
                 ),
+              ),
+              const SizedBox(height: 18),
+              ChunkyButton(
+                label: 'Empezar desde cero',
+                subtitle: 'Regresa al nivel 1 y borra el sazón total',
+                icon: Icons.restart_alt_rounded,
+                colors: ButtonColors.red,
+                size: ChunkySize.small,
+                onPressed: game.hasProgress
+                    ? () => Navigator.pop(context, 'restart')
+                    : null,
+              ),
+              if (home) ...[
                 const SizedBox(height: 12),
-                for (final b in GameBackdrop.values)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Material(
-                      color: b == _backdrop
-                          ? Pal.marigold.withValues(alpha: 0.18)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: () => Navigator.pop(context, b),
-                        child: Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 84,
-                                height: 56,
-                                child: BackdropThumbnail(style: b),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      b.title,
-                                      style: GoogleFonts.figtree(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 16,
-                                          color: ink),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      b.description,
-                                      style: GoogleFonts.figtree(
-                                          fontSize: 13,
-                                          height: 1.3,
-                                          color: Pal.muted(context)),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (b == _backdrop)
-                                const Padding(
-                                  padding: EdgeInsets.only(left: 8),
-                                  child: Icon(Icons.check_circle,
-                                      color: Pal.marigold),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                ChunkyButton(
+                  label: 'Menú principal',
+                  icon: Icons.home_rounded,
+                  colors: ButtonColors.cream,
+                  size: ChunkySize.small,
+                  onPressed: () => Navigator.pop(context, 'home'),
+                ),
               ],
-            ),
+            ],
           ),
         );
       },
     );
+    if (!mounted) return;
+    setState(() {}); // por si cambió el volumen o el silencio
+    switch (action) {
+      case 'tutorial':
+        _startTutorial();
+      case 'restart':
+        await _confirmRestart();
+      case 'home':
+        await _goHome();
+    }
+  }
+
+  /// Elige el fondo del juego y lo guarda.
+  Future<void> _chooseBackdrop() async {
+    final chosen = await showBackdropPanel(context, _backdrop);
     if (chosen == null || !mounted) return;
     setState(() => _backdrop = chosen);
-    try {
-      final p = await SharedPreferences.getInstance();
-      await p.setString('destapa_backdrop', chosen.name);
-    } catch (_) {
-      // Guardar es opcional.
-    }
   }
 
   Widget _scoreBar(BuildContext context) {
     Widget box(String label, int value) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: Pal.card(context),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0x40B5532B), width: 1.5),
-        ),
+      return ThemedBox(
+        style: _backdrop,
+        radius: 14,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.figtree(
-                    fontSize: 12, color: Pal.muted(context))),
+                style: GameFonts.body(fontSize: 12, color: Pal.muted(context))),
             Text('$value',
-                style: GoogleFonts.bungee(
+                style: GameFonts.display(
                     fontSize: 22, height: 1.2, color: Pal.accent(context))),
           ],
         ),
@@ -1014,66 +905,71 @@ class _GameScreenState extends State<GameScreen>
   }
 
   Widget _board() {
-    // Ollas de barro sobre un mantel de rayas con flecos.
+    // Ollas de barro sobre un mantel de rayas, puesto en una mesa de
+    // madera. La mesa se pinta una sola vez: las ollas que se animan van en
+    // su propia capa (RepaintBoundary).
     return CustomPaint(
-      painter: const TableclothPainter(),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 20, 12, 20),
-        child: LayoutBuilder(builder: (context, cons) {
-          const gap = 6.0;
-          final size = (cons.maxWidth - gap * 5) / 6;
-          // Se redibuja en cada cuadro mientras haya celebraciones de línea.
-          return AnimatedBuilder(
-            animation: Listenable.merge([for (final fx in _lineFx) fx.ctrl]),
-            builder: (context, _) => Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Column(
-                  children: [
-                    for (var r = 0; r < 6; r++)
-                      Padding(
-                        padding: EdgeInsets.only(bottom: r < 5 ? gap : 0),
-                        child: Row(
-                          children: [
-                            for (var c = 0; c < 6; c++)
-                              Padding(
-                                padding:
-                                    EdgeInsets.only(right: c < 5 ? gap : 0),
-                                child: SizedBox(
-                                  width: size,
-                                  height: size,
-                                  child: Transform.scale(
-                                    scale: _reduceMotion ? 1 : _popScale(r, c),
-                                    child: _cell(r, c),
+      painter: const TablePainter(),
+      child: RepaintBoundary(
+        child: Padding(
+          padding: TableLayout.padding,
+          child: LayoutBuilder(builder: (context, cons) {
+            const gap = 6.0;
+            final size = (cons.maxWidth - gap * 5) / 6;
+            // Se redibuja en cada cuadro mientras haya celebraciones de línea.
+            return AnimatedBuilder(
+              animation: Listenable.merge([for (final fx in _lineFx) fx.ctrl]),
+              builder: (context, _) => Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Column(
+                    children: [
+                      for (var r = 0; r < 6; r++)
+                        Padding(
+                          padding: EdgeInsets.only(bottom: r < 5 ? gap : 0),
+                          child: Row(
+                            children: [
+                              for (var c = 0; c < 6; c++)
+                                Padding(
+                                  padding:
+                                      EdgeInsets.only(right: c < 5 ? gap : 0),
+                                  child: SizedBox(
+                                    width: size,
+                                    height: size,
+                                    child: Transform.scale(
+                                      scale:
+                                          _reduceMotion ? 1 : _popScale(r, c),
+                                      child: _cell(r, c),
+                                    ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
-                ),
-                if (_lineFx.isNotEmpty)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: CustomPaint(
-                        painter: LineCelebrationPainter(
-                          active: [
-                            for (final fx in _lineFx) (fx.line, fx.ctrl.value)
-                          ],
-                          cell: size,
-                          gap: gap,
-                          labelStyle: GoogleFonts.bungee(
-                              fontSize: size * 0.34, height: 1),
-                          reduced: _reduceMotion,
+                    ],
+                  ),
+                  if (_lineFx.isNotEmpty)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: LineCelebrationPainter(
+                            active: [
+                              for (final fx in _lineFx) (fx.line, fx.ctrl.value)
+                            ],
+                            cell: size,
+                            gap: gap,
+                            labelStyle: GameFonts.display(
+                                fontSize: size * 0.34, height: 1),
+                            reduced: _reduceMotion,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-          );
-        }),
+                ],
+              ),
+            );
+          }),
+        ),
       ),
     );
   }
@@ -1149,7 +1045,7 @@ class _GameScreenState extends State<GameScreen>
         liveRegion: true,
         child: Text(
           game.message,
-          style: GoogleFonts.figtree(
+          style: GameFonts.body(
             fontSize: 16,
             height: 1.4,
             color: color,
@@ -1158,66 +1054,6 @@ class _GameScreenState extends State<GameScreen>
           ),
         ),
       ),
-    );
-  }
-
-  ButtonStyle _outlined(BuildContext context) {
-    final ink = Pal.ink(context);
-    return OutlinedButton.styleFrom(
-      foregroundColor: ink,
-      // Desactivado, en el tono del panel (legible sobre fondos oscuros).
-      disabledForegroundColor: ink.withValues(alpha: 0.4),
-      side: BorderSide(color: ink, width: 2),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-      textStyle: GoogleFonts.figtree(fontWeight: FontWeight.w800, fontSize: 16),
-    );
-  }
-
-  Widget _controls(BuildContext context) {
-    final step = _tutorialStep;
-    if (step != null) {
-      // En el tutorial no se retira ni se reinicia; el botón solo se muestra
-      // (y se resalta cuando la guía lo explica).
-      if (!game.playing) return const SizedBox.shrink();
-      return _Spot(
-        ring: step.quit,
-        circle: false,
-        child: OutlinedButton(
-          onPressed: null,
-          style: _outlined(context),
-          child: const Text('Retirarse con el sazón'),
-        ),
-      );
-    }
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        // Al ganar o perder, el botón va al centro, con el letrero; aquí solo
-        // queda para cuando el jugador se retira o está viendo el mapa.
-        if (game.status == RoundStatus.quit || (!game.playing && _viewingMap))
-          FilledButton.icon(
-            onPressed: _next,
-            icon: Icon(_nextIcon),
-            label: Text(_nextLabel),
-            style: FilledButton.styleFrom(
-              backgroundColor: Pal.ink(context),
-              foregroundColor: Pal.page(context),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              textStyle: GoogleFonts.figtree(
-                  fontWeight: FontWeight.w800, fontSize: 16),
-            ),
-          ),
-        if (game.playing)
-          OutlinedButton(
-            onPressed: game.round > 0 ? _quit : null,
-            style: _outlined(context),
-            child: const Text('Retirarse con el sazón'),
-          ),
-      ],
     );
   }
 
@@ -1309,7 +1145,7 @@ class _GameScreenState extends State<GameScreen>
       foregroundColor: Pal.muted(context),
       visualDensity: VisualDensity.compact,
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      textStyle: GoogleFonts.figtree(fontWeight: FontWeight.w700, fontSize: 14),
+      textStyle: GameFonts.body(fontWeight: FontWeight.w700, fontSize: 14),
     );
     return Material(
       type: MaterialType.transparency,
@@ -1344,7 +1180,7 @@ class _GameScreenState extends State<GameScreen>
                   Expanded(
                     child: Text(
                       step.text,
-                      style: GoogleFonts.figtree(
+                      style: GameFonts.body(
                           fontSize: 14.5, height: 1.35, color: ink),
                     ),
                   ),
@@ -1362,7 +1198,7 @@ class _GameScreenState extends State<GameScreen>
                         children: [
                           Text(
                             'Paso ${_step + 1}/${kTutorialSteps.length}',
-                            style: GoogleFonts.figtree(
+                            style: GameFonts.body(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
                                 color: Pal.accent(context)),
@@ -1378,20 +1214,19 @@ class _GameScreenState extends State<GameScreen>
                     ),
                   ),
                   if (step.modal)
-                    FilledButton(
-                      onPressed: last ? _finishTutorial : _nextStep,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: ink,
-                        foregroundColor: Pal.page(context),
-                        visualDensity: VisualDensity.compact,
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                        textStyle: GoogleFonts.figtree(
-                            fontWeight: FontWeight.w800, fontSize: 14),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: ChunkyButton(
+                        label: last
+                            ? 'Empezar nivel ${game.afterTutorial}'
+                            : 'Siguiente',
+                        icon: last
+                            ? Icons.play_arrow_rounded
+                            : Icons.arrow_forward_rounded,
+                        size: ChunkySize.small,
+                        expand: false,
+                        onPressed: last ? _finishTutorial : _nextStep,
                       ),
-                      child: Text(last
-                          ? 'Empezar nivel ${game.afterTutorial}'
-                          : 'Siguiente'),
                     ),
                 ],
               ),
@@ -1404,37 +1239,47 @@ class _GameScreenState extends State<GameScreen>
 
   /// Pide confirmación y empieza de cero (nivel 1, sazón total en 0).
   Future<void> _confirmRestart() async {
-    final ink = Pal.ink(context);
-    final ok = await showDialog<bool>(
+    final ok = await showGamePanel<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Pal.card(context),
-        title: Text(
-          '¿Empezar desde el nivel 1?',
-          style: GoogleFonts.figtree(
-              fontWeight: FontWeight.w800, fontSize: 20, color: ink),
-        ),
-        content: Text(
-          'Vas a perder tu nivel (${game.shownLevel}) y tu sazón total '
-          '(${game.total}). No se puede deshacer.',
-          style: GoogleFonts.figtree(
-              fontSize: 15, height: 1.4, color: Pal.muted(context)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            style: TextButton.styleFrom(foregroundColor: ink),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Pal.bad(context),
-              foregroundColor: Colors.white,
+      builder: (context) => GamePanel(
+        title: 'Reiniciar',
+        icon: Icons.restart_alt_rounded,
+        onClose: () => Navigator.pop(context, false),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '¿Empezar desde el nivel 1?',
+              textAlign: TextAlign.center,
+              style: GameFonts.body(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 19,
+                  color: PanelPal.ink),
             ),
-            child: const Text('Empezar de cero'),
-          ),
-        ],
+            const SizedBox(height: 8),
+            Text(
+              'Vas a perder tu nivel (${game.shownLevel}) y tu sazón total '
+              '(${game.total}). No se puede deshacer.',
+              textAlign: TextAlign.center,
+              style: GameFonts.body(
+                  fontSize: 15, height: 1.4, color: PanelPal.muted),
+            ),
+            const SizedBox(height: 18),
+            ChunkyButton(
+              label: 'Empezar de cero',
+              icon: Icons.restart_alt_rounded,
+              colors: ButtonColors.red,
+              onPressed: () => Navigator.pop(context, true),
+            ),
+            const SizedBox(height: 12),
+            ChunkyButton(
+              label: 'Cancelar',
+              colors: ButtonColors.cream,
+              size: ChunkySize.small,
+              onPressed: () => Navigator.pop(context, false),
+            ),
+          ],
+        ),
       ),
     );
     if (ok != true || !mounted) return;
@@ -1443,59 +1288,6 @@ class _GameScreenState extends State<GameScreen>
       game.restart();
     });
     _save();
-  }
-
-  /// Reglas del juego, en un cuadro de diálogo.
-  Future<void> _showHowTo() {
-    final muted = Pal.muted(context);
-    final p = GoogleFonts.figtree(fontSize: 15, height: 1.5, color: muted);
-    const lines = [
-      'Cada olla esconde un frijol (vale 1), un elote (vale 2), un aguacate '
-          '(vale 3) o un chile muy picante. Al destapar un ingrediente, el '
-          'sazón de la ronda se multiplica por su valor.',
-      'Las pistas de cada fila y columna muestran la suma de sus valores '
-          '(en la olla) y cuántos chiles tiene (un chile dibujado por cada '
-          'uno; un chile con la señal de prohibido si no tiene ninguno). Su color avisa el '
-          'peligro: verde sin chiles, amarillo 1, naranja 2 y rojo 3 o más.',
-      'Ganas la ronda al destapar todos los elotes y aguacates, y subes de '
-          'nivel. Si te toca un chile pierdes el sazón de la ronda y se '
-          'muestran todos los chiles en rojo. Si destapaste menos ollas que '
-          'tu nivel, bajas de nivel.',
-      'Para anotar, mantén presionada una olla: se abre un menú circular '
-          'con el chile, el frijol, el elote y el aguacate. Toca uno para '
-          'anotarlo (o quitarlo si ya estaba) y el menú se cierra.',
-    ];
-    return showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Pal.card(context),
-        title: Text('Cómo se juega',
-            style: GoogleFonts.figtree(
-                fontWeight: FontWeight.w800,
-                fontSize: 20,
-                color: Pal.ink(context))),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final l in lines)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(l, style: p),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            style: TextButton.styleFrom(foregroundColor: Pal.ink(context)),
-            child: const Text('Entendido'),
-          ),
-        ],
-      ),
-    );
   }
 }
 

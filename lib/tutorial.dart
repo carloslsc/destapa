@@ -33,7 +33,6 @@ class TutorialStep {
     this.allow,
     this.ring,
     this.hints = const {},
-    this.quit = false,
     this.card = CardSpot.center,
   });
 
@@ -54,9 +53,6 @@ class TutorialStep {
 
   /// Pistas resaltadas.
   final Set<int> hints;
-
-  /// Resalta el botón de retirarse.
-  final bool quit;
 
   /// Posición de la tarjeta en los pasos de mensaje. En los pasos en que hay
   /// que tocar ollas, la tarjeta va arriba del tablero, fuera de él.
@@ -171,10 +167,8 @@ final kTutorialSteps = <TutorialStep>[
     hints: const {1, 6},
   ),
   const TutorialStep(
-    text: 'Si no estás seguro de dónde seguir, puedes retirarte con el sazón '
-        'que llevas. Si destapas un chile, pierdes el sazón de la ronda. '
+    text: 'Cuidado: si destapas un chile, pierdes el sazón de la ronda. '
         'Aquí estás practicando: un chile no te hace perder.',
-    quit: true,
   ),
   const TutorialStep(
     text: 'Te falta un elote. Ahora te toca a ti: usa las pistas para '

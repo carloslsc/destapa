@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../game_logic.dart';
 import '../palette.dart';
@@ -403,30 +402,6 @@ class _FlipTileState extends State<FlipTile> with TickerProviderStateMixin {
                 ),
               ),
             ),
-            // Valor del ingrediente, para poder sumar.
-            if (!isBomb)
-              Positioned(
-                right: 0,
-                bottom: 0,
-                child: Container(
-                  width: s * 0.32,
-                  height: s * 0.32,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: Pal.number(v),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Pal.cream, width: 1.5),
-                  ),
-                  child: Text(
-                    '$v',
-                    style: GoogleFonts.bungee(
-                      fontSize: s * 0.18,
-                      height: 1,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
           ],
         );
       }),

@@ -1,6 +1,6 @@
 import 'dart:math';
 
-enum RoundStatus { playing, won, lost, quit }
+enum RoundStatus { playing, won, lost }
 
 enum Mark { bomb, one, two, three }
 
@@ -277,10 +277,6 @@ class Game {
     return true;
   }
 
-  void quit() {
-    if (playing && round > 0 && !tutorial) _end(RoundStatus.quit);
-  }
-
   void _end(RoundStatus type) {
     status = type;
     final dropTo = flipped < level ? max(1, flipped) : level;
@@ -295,11 +291,6 @@ class Game {
         message = '¡Ronda superada! Ganaste $round de sazón.'
             '${nextLevel > level ? ' Subes al nivel $nextLevel.' : ''}';
         tone = Tone.good;
-      case RoundStatus.quit:
-        total += round;
-        nextLevel = dropTo;
-        message = 'Te retiraste con $round de sazón. Así estaban las ollas:';
-        tone = Tone.neutral;
       case RoundStatus.lost:
         nextLevel = dropTo;
         message = '¡Enchilado! Te tocó un chile y pierdes el sazón de esta '

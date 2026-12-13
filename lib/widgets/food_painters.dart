@@ -2,7 +2,6 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
-import '../palette.dart';
 
 /// Base para los dibujos hechos en una caja de 64 x 64, escalada y centrada
 /// en el espacio disponible.
@@ -1048,57 +1047,4 @@ class PotSidePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-/// Mantel de rayas con flecos arriba y abajo (fondo del tablero).
-class TableclothPainter extends CustomPainter {
-  const TableclothPainter({this.fringe = 8});
-
-  /// Alto de los flecos.
-  final double fringe;
-
-  @override
-  void paint(Canvas c, Size s) {
-    final cloth = RRect.fromRectAndRadius(
-      Rect.fromLTRB(0, fringe, s.width, s.height - fringe),
-      const Radius.circular(8),
-    );
-
-    // Flecos
-    final f = _stroke(Pal.clothFringe, 2);
-    for (var x = 6.0; x < s.width - 4; x += 5) {
-      c.drawLine(Offset(x, fringe + 2), Offset(x, 1), f);
-      c.drawLine(Offset(x, s.height - fringe - 2), Offset(x, s.height - 1), f);
-    }
-
-    c.drawRRect(
-      cloth.shift(const Offset(0, 3)),
-      Paint()
-        ..color = const Color(0x33000000)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-    );
-    c.save();
-    c.clipRRect(cloth);
-    c.drawRect(cloth.outerRect, Paint()..color = Pal.clothBase);
-
-    // Rayas tipo sarape: bandas anchas y finas que se repiten.
-    final stripes = Pal.clothStripes;
-    final line = Paint()..color = const Color(0x1F3B2314);
-    var y = cloth.top + 10;
-    var k = 0;
-    while (y < cloth.bottom) {
-      final col = stripes[k % stripes.length];
-      c.drawRect(Rect.fromLTWH(0, y, s.width, 14), Paint()..color = col);
-      c.drawRect(Rect.fromLTWH(0, y + 18, s.width, 3),
-          Paint()..color = stripes[(k + 2) % stripes.length]);
-      c.drawRect(Rect.fromLTWH(0, y - 2, s.width, 1), line);
-      c.drawRect(Rect.fromLTWH(0, y + 15, s.width, 1), line);
-      y += 46;
-      k++;
-    }
-    c.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant TableclothPainter old) => old.fringe != fringe;
 }

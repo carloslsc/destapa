@@ -1,10 +1,10 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../palette.dart';
 import 'food_painters.dart';
+import '../fonts.dart';
 
 /// Nombre de cada nivel de peligro, para lectores de pantalla.
 const dangerName = ['sin riesgo', 'riesgo bajo', 'riesgo medio', 'riesgo alto'];
@@ -57,8 +57,14 @@ class HintBox extends StatelessWidget {
               ),
               Expanded(
                 flex: 9,
-                child:
-                    Center(child: _BombGlyph(bombs: bombs, size: s, ink: ink)),
+                // Con 4 o 5 chiles en dos filas, en pistas muy chicas se
+                // reduce un poco para no salirse.
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: _BombGlyph(bombs: bombs, size: s, ink: ink),
+                  ),
+                ),
               ),
             ],
           ),
@@ -87,7 +93,7 @@ class _SumGlyph extends StatelessWidget {
             alignment: const Alignment(0, 0.88),
             child: Text(
               '$sum',
-              style: GoogleFonts.bungee(
+              style: GameFonts.display(
                 color: Pal.cream,
                 fontSize: size * 0.21,
                 height: 1,

@@ -5,12 +5,10 @@ import 'package:destapa/tutorial.dart';
 import 'package:destapa/widgets/flip_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   setUp(() {
-    GoogleFonts.config.allowRuntimeFetching = false;
     GameAudio.shared = GameAudio(enabled: false);
   });
 
@@ -156,7 +154,7 @@ void main() {
 
     await tester.tap(tile(6));
     await settle();
-    expect(find.textContaining('retirarte'), findsOneWidget);
+    expect(find.textContaining('practicando'), findsOneWidget);
     await next();
 
     // Paso libre: un chile solo avisa "Intenta en otro lado".

@@ -2,11 +2,8 @@ import 'package:destapa/widgets/flip_tile.dart';
 import 'package:destapa/widgets/lid_burst.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 void main() {
-  setUp(() => GoogleFonts.config.allowRuntimeFetching = false);
-
   for (final (name, value) in [('un ingrediente', 3), ('un chile', 0)]) {
     testWidgets('Destapar $name lanza la tapa sin errores', (tester) async {
       var open = false;

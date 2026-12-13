@@ -1,10 +1,12 @@
 """Genera los sonidos y la música de Destapa (assets/sounds/*.wav).
 
 Todo se sintetiza aquí, sin muestras externas: marimba, arpa, flauta,
-guitarra (cuerda pulsada Karplus-Strong), trompeta, campanita y ruido. Solo
-usa la biblioteca estándar de Python.
+guitarra (cuerda pulsada Karplus-Strong), trompeta, violín, acordeón,
+clarinete, piano, guitarrón, güiro, tumbadora, campanita y ruido. Solo usa la
+biblioteca estándar de Python.
 
-    python tool/make_sounds.py
+    python tool/make_sounds.py              # todo
+    python tool/make_sounds.py ui           # solo un grupo (ver JOBS)
 
 Cada nota termina con un desvanecido corto: cortarla de golpe produce un
 chasquido.
@@ -153,6 +155,129 @@ def brass(f, dur, vel=1.0, harmonics=8, vibrato=0.0, bright=1.0):
             s += math.sin(phase * h) * (b ** (h - 1)) / h
         out[i] = vel * max(0.0, a) * s
     return out
+
+
+def violin(f, dur, vel=1.0):
+    """Violín: diente de sierra suave (armónicos que se apagan), arco que
+    entra despacio y vibrato que aparece después del ataque."""
+    n = int(dur * SR)
+    out = [0.0] * n
+    rnd = random.Random(int(f * 3))
+    phase = 0.0
+    bow = 0.0
+    amps = [(h, 0.85 ** (h - 1) / h) for h in range(1, 9)]
+    for i in range(n):
+        t = i / SR
+        a = min(1.0, t / 0.07) * min(1.0, (dur - t) / 0.08)
+        vib = 1 + 0.006 * math.sin(TAU * 5.6 * t) * min(1.0, max(0.0, t - 0.08) / 0.2)
+        phase += TAU * f * vib / SR
+        bow = 0.9 * bow + 0.1 * rnd.uniform(-1, 1)
+        s = 0.0
+        for h, g in amps:
+            s += g * math.sin(phase * h)
+        out[i] = vel * max(0.0, a) * (s + 0.08 * bow)
+    return out
+
+
+def reed(f, dur, vel=1.0):
+    """Acordeón: dos lengüetas un poco desafinadas entre sí (el "temblor")."""
+    n = int(dur * SR)
+    out = [0.0] * n
+    p1 = p2 = 0.0
+    amps = [(h, (1.0 if h % 2 else 0.55) / h) for h in range(1, 8)]
+    for i in range(n):
+        t = i / SR
+        a = min(1.0, t / 0.025) * min(1.0, (dur - t) / 0.04)
+        p1 += TAU * f / SR
+        p2 += TAU * f * 1.0045 / SR
+        s = 0.0
+        for h, g in amps:
+            s += g * (math.sin(p1 * h) + math.sin(p2 * h))
+        out[i] = vel * max(0.0, a) * 0.5 * s
+    return out
+
+
+def clarinet(f, dur, vel=1.0):
+    """Clarinete: casi solo armónicos impares, cálido."""
+    n = int(dur * SR)
+    out = [0.0] * n
+    rnd = random.Random(int(f * 5))
+    phase = 0.0
+    breath = 0.0
+    amps = [(1, 1.0), (3, 0.42), (5, 0.18), (7, 0.08), (2, 0.05)]
+    for i in range(n):
+        t = i / SR
+        a = min(1.0, t / 0.04) * min(1.0, (dur - t) / 0.07)
+        vib = 1 + 0.003 * math.sin(TAU * 4.8 * t) * min(1.0, t / 0.4)
+        phase += TAU * f * vib / SR
+        breath = 0.96 * breath + 0.04 * rnd.uniform(-1, 1)
+        s = 0.0
+        for h, g in amps:
+            s += g * math.sin(phase * h)
+        out[i] = vel * max(0.0, a) * (s + 0.25 * breath)
+    return out
+
+
+def piano(f, dur=1.0, vel=1.0):
+    """Piano suave: martillo corto y armónicos que se apagan antes."""
+    n = int(dur * SR)
+    out = [0.0] * n
+    parts = [(1, 1.0, 0.9), (2, 0.45, 0.45), (3, 0.25, 0.25), (4, 0.12, 0.15), (5, 0.06, 0.1)]
+    for i in range(n):
+        t = i / SR
+        a = min(1.0, t / 0.003)
+        out[i] = vel * a * sum(
+            g * math.sin(TAU * f * h * 1.0006 ** h * t) * math.exp(-t / d)
+            for h, g, d in parts
+        )
+    return fade_out(out, 0.06)
+
+
+def guitarron(f, dur=0.7, vel=1.0):
+    """Guitarrón de mariachi: cuerda grave pulsada con mucho cuerpo."""
+    out = pluck(f, dur, 0.7 * vel, decay=0.994, seed=int(f))
+    mix_body = soft_bass(f, dur, 0.6 * vel)
+    return [a + b for a, b in zip(out, mix_body)]
+
+
+def guiro(dur=0.18, vel=1.0, seed=1, rate=55):
+    """Güiro: raspado de ruido agudo con los "dientes" del calabazo."""
+    rnd = random.Random(seed)
+    n = int(dur * SR)
+    raw = bandpass([rnd.uniform(-1, 1) for _ in range(n)], 3800, q=1.4)
+    out = [0.0] * n
+    for i in range(n):
+        t = i / SR
+        env = math.sin(math.pi * i / n) ** 0.7
+        teeth = abs(math.sin(math.pi * t * rate)) ** 3
+        out[i] = vel * raw[i] * env * (0.3 + 0.7 * teeth)
+    return fade_out(out, 0.01)
+
+
+def conga(f=190, vel=1.0, dur=0.3):
+    """Tumbadora: golpe grave con la afinación que baja un poco."""
+    n = int(dur * SR)
+    out = [0.0] * n
+    phase = 0.0
+    for i in range(n):
+        t = i / SR
+        phase += TAU * f * (1 + 0.35 * math.exp(-t / 0.02)) / SR
+        out[i] = vel * math.sin(phase) * math.exp(-t / 0.11)
+    mix(out, 0, noise(0.02, 0.25 * vel, tau=0.005, seed=int(f)))
+    return fade_out(out)
+
+
+def clave(vel=1.0, f=2400):
+    """Golpe de madera seco (claves, paila de timbal)."""
+    n = int(0.08 * SR)
+    out = [0.0] * n
+    for i in range(n):
+        t = i / SR
+        out[i] = vel * (
+            math.sin(TAU * f * t) * math.exp(-t / 0.018)
+            + 0.4 * math.sin(TAU * f * 1.7 * t) * math.exp(-t / 0.008)
+        )
+    return fade_out(out, 0.01)
 
 
 def bell(f, dur=1.0, vel=1.0):
@@ -395,6 +520,15 @@ def sfx_notes():
     save("lapiz", b, peak=0.75)
 
 
+def sfx_ui():
+    # Botón de menú: golpecito de madera y un "pop" corto de marimba.
+    b = silence(0.28)
+    mix(b, 0, tok(0.55))
+    mix(b, 0.008, marimba(midi(79), 0.2, 0.6, soft=True))
+    mix(b, 0.05, marimba(midi(86), 0.16, 0.3, soft=True))
+    save("boton", b, peak=0.7)
+
+
 def sfx_win():
     # Fanfarria de trompeta (la segunda, una tercera abajo) con guitarra.
     b = silence(2.2)
@@ -542,12 +676,210 @@ def music_bolero():
     save_loop("musica_bolero", b, length)
 
 
+def third_below(m, scale):
+    """La nota una tercera abajo dentro de la escala [scale] (clases de
+    altura); fuera de la escala, tres semitonos abajo."""
+    if m % 12 not in scale:
+        return m - 3
+    for d in range(1, 6):
+        if (m - d) % 12 in scale:
+            first = m - d
+            break
+    for d in range(1, 6):
+        if (first - d) % 12 in scale:
+            return first - d
+    return m - 3
+
+
+def music_mariachi():
+    """Serenata de mariachi: son jalisciense de 16 compases en Re, con la
+    sesquiáltera (un compás en 6/8 y otro en 3/4). Violines en terceras,
+    trompetas que contestan, vihuela rasgueada y guitarrón."""
+    eighth = 0.19
+    length = 16 * 6 * eighth
+    b = silence(length + 3)
+    scale = {2, 4, 6, 7, 9, 11, 1}  # Re mayor
+    # El último compás es A7 (pide volver a Re).
+    chords = ["D", "D", "A7", "A7", "A7", "A7", "D", "D",
+              "G", "G", "D", "D", "A7", "A7", "D", "A7"]
+    vihuela = {"D": [62, 66, 69, 74], "G": [62, 67, 71, 74], "A7": [61, 64, 67, 69]}
+    bass = {"D": (38, 45), "G": (43, 38), "A7": (45, 40)}
+    for bar, ch in enumerate(chords):
+        t0 = bar * 6 * eighth
+        root, fifth = bass[ch]
+        if bar % 2 == 0:
+            # 6/8: dos tiempos (1 y 4).
+            mix(b, t0, guitarron(midi(root), 0.6, 0.55))
+            mix(b, t0 + 3 * eighth, guitarron(midi(fifth), 0.5, 0.45))
+            hits = [(0, 0.2, False), (2, 0.12, True), (3, 0.17, False), (5, 0.12, True)]
+        else:
+            # 3/4: tres tiempos (1, 3 y 5).
+            for k, m in enumerate([root, fifth, root]):
+                mix(b, t0 + 2 * k * eighth, guitarron(midi(m), 0.4, 0.5 if k == 0 else 0.4))
+            hits = [(0, 0.2, False), (2, 0.16, False), (4, 0.16, False), (5, 0.1, True)]
+        for at, vel, up in hits:
+            strum(vihuela[ch], t0 + at * eighth, b, gap=0.007, dur=0.3,
+                  vel=vel, decay=0.99, up=up)
+
+    def violins(buf, t, m, dur):
+        mix(buf, t, violin(midi(m), dur * 0.92, 0.3))
+        mix(buf, t, violin(midi(third_below(m, scale)), dur * 0.92, 0.2))
+
+    melody = [
+        (69, 2), (74, 1), (78, 2), (76, 1), (74, 3), (69, 3),
+        (73, 2), (76, 1), (79, 2), (78, 1), (76, 3), (73, 3),
+        (69, 1), (73, 1), (76, 1), (79, 2), (78, 1), (76, 2), (74, 1), (73, 3),
+        (74, 2), (78, 1), (81, 2), (78, 1), (74, 6),
+        (71, 2), (74, 1), (79, 2), (78, 1), (76, 2), (74, 1), (71, 3),
+        (69, 2), (74, 1), (78, 2), (76, 1), (74, 3), (78, 3),
+        (76, 2), (79, 1), (76, 2), (73, 1), (69, 3), (73, 3),
+        (74, 6),
+        # Vuelta: Mi-Do#-Si-Do# que bajan al La del primer compás.
+        (76, 2), (73, 1), (71, 2), (73, 1),
+    ]
+    end = melody_line(b, melody, eighth, violins)
+    assert abs(end - length) < 1e-6, (end, length)
+
+    def trumpets(buf, t, m, dur):
+        mix(buf, t, brass(midi(m), dur * 0.9, 0.28, harmonics=7, vibrato=0.006, bright=0.68))
+        mix(buf, t, brass(midi(third_below(m, scale)), dur * 0.9, 0.18,
+                          harmonics=7, vibrato=0.006, bright=0.68))
+
+    # Las trompetas contestan cuando los violines sostienen una nota.
+    melody_line(b, [(None, 3), (74, 1), (76, 1), (78, 1), (79, 2)], eighth,
+                trumpets, start=7 * 6 * eighth)
+    melody_line(b, [(None, 3), (81, 1), (78, 1), (74, 1), (76, 3)], eighth,
+                trumpets, start=14 * 6 * eighth)
+    save_loop("musica_mariachi", b, length)
+
+
+def music_cumbia():
+    """Cumbia del mercado: 12 compases de 4/4 en La menor. Acordeón en la
+    melodía y en los contratiempos, güiro, tumbadora y bajo."""
+    eighth = 0.3
+    length = 12 * 8 * eighth
+    b = silence(length + 3)
+    # El último compás es E7 (pide volver a La menor).
+    chords = ["Am", "Am", "Dm", "Dm", "G", "G", "C", "C", "F", "Dm", "E7", "E7"]
+    voicing = {"Am": [57, 60, 64], "Dm": [57, 62, 65], "G": [55, 59, 62],
+               "C": [55, 60, 64], "F": [57, 60, 65], "E7": [56, 59, 62, 64]}
+    bass = {"Am": (45, 40), "Dm": (50, 45), "G": (43, 50), "C": (48, 43),
+            "F": (41, 48), "E7": (40, 47)}
+    for bar, ch in enumerate(chords):
+        t0 = bar * 8 * eighth
+        root, fifth = bass[ch]
+        for at, m, d, v in [(0, root, 0.75, 0.55), (3, fifth, 0.3, 0.4),
+                            (4, root, 0.55, 0.5), (6, fifth, 0.5, 0.4)]:
+            mix(b, t0 + at * eighth, soft_bass(midi(m), d, v))
+            mix(b, t0 + at * eighth, pluck(midi(m), d, 0.15 * v, decay=0.993))
+        # Acordeón en los contratiempos, corto.
+        for k in (1, 3, 5, 7):
+            for m in voicing[ch]:
+                mix(b, t0 + k * eighth, reed(midi(m), 0.13, 0.07))
+        # Güiro: largo en el tiempo y dos cortitos ("chi-ki-chi").
+        for beat in range(4):
+            tb = t0 + beat * 2 * eighth
+            mix(b, tb, guiro(0.24, 0.22, seed=bar * 4 + beat))
+            mix(b, tb + eighth, guiro(0.07, 0.14, seed=99 + beat, rate=70))
+            mix(b, tb + 1.5 * eighth, guiro(0.07, 0.14, seed=199 + beat, rate=70))
+        # Tumbadora al final del compás.
+        mix(b, t0 + 6 * eighth, conga(240, 0.3))
+        mix(b, t0 + 7 * eighth, conga(185, 0.38))
+
+    def voice(buf, t, m, dur):
+        mix(buf, t, reed(midi(m), dur * 0.88, 0.26))
+
+    melody = [
+        (76, 1), (74, 1), (72, 2), (71, 1), (72, 1), (69, 2),
+        (None, 2), (69, 1), (71, 1), (72, 1), (74, 1), (76, 2),
+        (77, 1), (76, 1), (74, 2), (72, 1), (74, 1), (77, 2),
+        (76, 3), (74, 1), (72, 4),
+        (71, 1), (72, 1), (74, 2), (71, 1), (74, 1), (79, 2),
+        (77, 2), (76, 1), (74, 1), (71, 4),
+        (72, 1), (74, 1), (76, 2), (72, 1), (76, 1), (79, 2),
+        (76, 2), (74, 1), (72, 1), (76, 4),
+        (77, 2), (76, 1), (77, 1), (81, 2), (77, 2),
+        (74, 2), (77, 1), (76, 1), (74, 2), (72, 2),
+        (71, 2), (68, 1), (71, 1), (74, 2), (71, 2),
+        # Vuelta: Sol#-Si-Re y Si-Re-Re# que suben al Mi del primer compás.
+        (68, 2), (71, 1), (74, 1), (None, 1), (71, 1), (74, 1), (75, 1),
+    ]
+    end = melody_line(b, melody, eighth, voice)
+    assert abs(end - length) < 1e-6, (end, length)
+    save_loop("musica_cumbia", b, length)
+
+
+def music_danzon():
+    """Danzón del portal: 16 compases de 2/4 en Fa, como en los portales de
+    Veracruz. Clarinete, piano, bajo, güiro y el cinquillo en la paila."""
+    sixteenth = 0.16
+    length = 16 * 8 * sixteenth
+    b = silence(length + 3)
+    # El último compás es C7 (pide volver a Fa).
+    chords = ["F", "F", "C7", "C7", "C7", "C7", "F", "F",
+              "Bb", "Bb", "F", "F", "C7", "C7", "F", "C7"]
+    voicing = {"F": [65, 69, 72], "C7": [64, 67, 70, 72], "Bb": [65, 70, 74]}
+    bass = {"F": (41, 48), "C7": (48, 43), "Bb": (46, 41)}
+    cinquillo = [0, 2, 3, 5, 6]
+    for bar, ch in enumerate(chords):
+        t0 = bar * 8 * sixteenth
+        root, fifth = bass[ch]
+        mix(b, t0, soft_bass(midi(root), 0.6, 0.5))
+        mix(b, t0 + 4 * sixteenth, soft_bass(midi(fifth), 0.5, 0.4))
+        for k, v in [(2, 0.13), (6, 0.11)]:
+            for j, m in enumerate(voicing[ch]):
+                mix(b, t0 + k * sixteenth + j * 0.006, piano(midi(m), 0.45, v))
+        # La paila: cinquillo en un compás y tiempos parejos en el otro.
+        for k in (cinquillo if bar % 2 == 0 else [0, 2, 4, 6]):
+            mix(b, t0 + k * sixteenth, clave(0.16 if k else 0.22, f=1700))
+        for k in (0, 4):
+            mix(b, t0 + k * sixteenth, guiro(0.3, 0.14, seed=bar * 2 + k, rate=45))
+
+    def voice(buf, t, m, dur):
+        mix(buf, t, clarinet(midi(m), dur * 0.96, 0.32))
+
+    melody = [
+        (72, 3), (69, 1), (72, 2), (77, 2),
+        (76, 2), (74, 2), (72, 4),
+        (70, 3), (72, 1), (76, 2), (79, 2),
+        (77, 2), (76, 2), (74, 4),
+        (72, 3), (70, 1), (67, 2), (70, 2),
+        (74, 2), (72, 2), (70, 2), (69, 2),
+        (69, 3), (72, 1), (77, 2), (81, 2),
+        (77, 6), (None, 2),
+        (74, 3), (77, 1), (74, 2), (70, 2),
+        (74, 2), (77, 2), (82, 4),
+        (81, 3), (79, 1), (77, 2), (72, 2),
+        (76, 2), (77, 2), (81, 4),
+        (79, 3), (76, 1), (72, 2), (70, 2),
+        (76, 2), (74, 2), (72, 4),
+        (69, 3), (72, 1), (77, 4),
+        # Vuelta: Mi-Re-Sib y Si natural que sube al Do del primer compás.
+        (76, 2), (74, 2), (70, 2), (71, 2),
+    ]
+    end = melody_line(b, melody, sixteenth, voice)
+    assert abs(end - length) < 1e-6, (end, length)
+    save_loop("musica_danzon", b, length)
+
+
+JOBS = {
+    "ingredientes": sfx_ingredients,
+    "chile": sfx_chile,
+    "lineas": sfx_lines,
+    "nivel": sfx_win,
+    "notas": sfx_notes,
+    "ui": sfx_ui,
+    "vals": music_vals,
+    "son": music_son,
+    "bolero": music_bolero,
+    "mariachi": music_mariachi,
+    "cumbia": music_cumbia,
+    "danzon": music_danzon,
+}
+
+
 if __name__ == "__main__":
-    sfx_ingredients()
-    sfx_chile()
-    sfx_lines()
-    sfx_win()
-    sfx_notes()
-    music_vals()
-    music_son()
-    music_bolero()
+    import sys
+
+    for job in sys.argv[1:] or list(JOBS):
+        JOBS[job]()

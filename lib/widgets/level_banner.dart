@@ -1,9 +1,9 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../palette.dart';
+import '../fonts.dart';
 
 /// Verde del destello y del letrero al completar el nivel.
 const levelWinGreen = Color(0xFF22B455);
@@ -116,7 +116,7 @@ class LevelBanner extends StatelessWidget {
                       Text(
                         text,
                         textAlign: TextAlign.center,
-                        style: GoogleFonts.bungee(
+                        style: GameFonts.display(
                           fontSize: 32,
                           height: 1.1,
                           color: Pal.cream,
@@ -132,7 +132,7 @@ class LevelBanner extends StatelessWidget {
                           child: Text(
                             subtitle!,
                             textAlign: TextAlign.center,
-                            style: GoogleFonts.figtree(
+                            style: GameFonts.body(
                               fontSize: 17,
                               fontWeight: FontWeight.w700,
                               color: Pal.cream,

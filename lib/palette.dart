@@ -26,16 +26,6 @@ class Pal {
   static const two = Color(0xFF9C6B00); // elote
   static const three = Color(0xFF3F7A2A); // aguacate
 
-  // Mantel de rayas (tonos suaves para no competir con las pistas).
-  static const clothBase = Color(0xFFF3E6CF);
-  static const clothFringe = Color(0xFFD9C3A0);
-  static const clothStripes = [
-    Color(0xFFEEC7CF), // rosa mexicano suave
-    Color(0xFFC9E2D6), // turquesa suave
-    Color(0xFFF2DDA6), // mostaza suave
-    Color(0xFFDCCDE3), // lila suave
-  ];
-
   /// Color de una pista según su peligro (chiles en la línea):
   /// 0 verde, 1 amarillo, 2 naranja, 3 o más rojo.
   static const _danger = [

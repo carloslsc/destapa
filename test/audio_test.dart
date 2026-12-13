@@ -3,7 +3,6 @@ import 'package:destapa/game_screen.dart';
 import 'package:destapa/widgets/flip_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Anota los sonidos en lugar de tocarlos.
@@ -27,7 +26,6 @@ class _Recorder extends GameAudio {
 void main() {
   late _Recorder audio;
   setUp(() {
-    GoogleFonts.config.allowRuntimeFetching = false;
     SharedPreferences.setMockInitialValues(
         {'destapa_tutorial_done': true, 'destapa_backdrop': 'classic'});
     GameAudio.shared = audio = _Recorder();
@@ -116,16 +114,19 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('En ajustes se cambia la música y el volumen', (tester) async {
+  testWidgets('En la pausa se cambia la música y el volumen', (tester) async {
     await start(tester);
     await tester.tap(find.byTooltip('Ajustes'));
     await tester.pumpAndSettle();
-    for (final t in MusicTrack.values) {
-      expect(find.text(t.title), findsOneWidget);
-    }
-    await tester.tap(find.text(MusicTrack.bolero.title));
+    await tester.tap(find.text('Audio'));
+    await tester.pumpAndSettle();
+
+    // Son de la tarde → Bolero de sobremesa.
+    expect(find.text(MusicTrack.son.title), findsOneWidget);
+    await tester.tap(find.byTooltip('Tema siguiente'));
     await tester.pump();
     expect(audio.track, MusicTrack.bolero);
+    expect(find.text(MusicTrack.bolero.title), findsOneWidget);
 
     // Volumen de la música al mínimo.
     final music = find.byType(Slider).first;
@@ -133,12 +134,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(audio.musicVolume, 0);
 
+    // Silenciar todo desde el panel.
+    await tester.tap(find.text('Silenciar todo'));
+    await tester.pump();
+    expect(audio.muted, isTrue);
+
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('destapa_music_track'), 'bolero');
     expect(prefs.getDouble('destapa_music_volume'), 0);
+    expect(prefs.getBool('destapa_muted'), isTrue);
 
-    // Las opciones del juego están en el mismo menú.
+    // Al cerrar el panel de audio sigue la pausa, con las demás opciones.
+    await tester.tap(find.text('Listo'));
+    await tester.pumpAndSettle();
     for (final o in [
+      'Continuar',
       'Fondo de pantalla',
       'Ver tutorial',
       'Cómo se juega',
@@ -149,5 +159,17 @@ void main() {
     await tester.tap(find.text('Cómo se juega'));
     await tester.pumpAndSettle();
     expect(find.text('Entendido'), findsOneWidget);
+    await tester.tap(find.text('Entendido'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continuar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Continuar'), findsNothing);
+  });
+
+  testWidgets('Los botones de menú suenan al tocarlos', (tester) async {
+    await start(tester);
+    await tester.tap(find.byTooltip('Ajustes'));
+    await tester.pumpAndSettle();
+    expect(audio.played, [Sfx.boton]);
   });
 }

@@ -3,15 +3,14 @@ import 'package:destapa/game_logic.dart';
 import 'package:destapa/game_screen.dart';
 import 'package:destapa/widgets/backgrounds.dart';
 import 'package:destapa/widgets/flip_tile.dart';
+import 'package:destapa/widgets/game_ui.dart';
 import 'package:destapa/widgets/lid_burst.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   setUp(() {
-    GoogleFonts.config.allowRuntimeFetching = false;
     GameAudio.shared = GameAudio(enabled: false);
     // Sin tutorial: estas pruebas usan tableros normales.
     // Fondo clásico: los animados nunca "se asientan" en pumpAndSettle.
@@ -175,9 +174,10 @@ void main() {
     // Sin progreso, la opción queda desactivada.
     await tester.tap(find.byTooltip('Ajustes'));
     await tester.pumpAndSettle();
-    final tile = tester.widget<ListTile>(find.ancestor(
-        of: find.text('Empezar desde cero'), matching: find.byType(ListTile)));
-    expect(tile.enabled, isFalse);
+    final button = tester.widget<ChunkyButton>(find.ancestor(
+        of: find.text('Empezar desde cero'),
+        matching: find.byType(ChunkyButton)));
+    expect(button.onPressed, isNull);
   });
 
   testWidgets('El menú de notas muestra ingredientes y se cierra al elegir',

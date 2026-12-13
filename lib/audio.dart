@@ -5,14 +5,30 @@ import 'package:flutter/foundation.dart';
 
 /// Efectos de sonido (archivos en assets/sounds/, hechos con
 /// tool/make_sounds.py).
-/// [nota]: se abre el menú de notas; [lapiz]: se elige una nota.
-enum Sfx { frijol, elote, aguacate, chile, fila, columna, nivel, nota, lapiz }
+/// [nota]: se abre el menú de notas; [lapiz]: se elige una nota;
+/// [boton]: se toca un botón de menú.
+enum Sfx {
+  frijol,
+  elote,
+  aguacate,
+  chile,
+  fila,
+  columna,
+  nivel,
+  nota,
+  lapiz,
+  boton
+}
 
 /// Temas de música de fondo.
 enum MusicTrack {
   vals('Vals de la cocina', 'Marimba y arpa en tres por cuatro, tranquilo.'),
   son('Son de la tarde', 'Arpa y flauta, alegre pero suave.'),
-  bolero('Bolero de sobremesa', 'Lento y romántico, para pensar con calma.');
+  bolero('Bolero de sobremesa', 'Lento y romántico, para pensar con calma.'),
+  mariachi('Serenata de mariachi',
+      'Violines, trompetas, vihuela y guitarrón, al estilo jalisciense.'),
+  cumbia('Cumbia del mercado', 'Acordeón, güiro y tumbadora, sabrosa.'),
+  danzon('Danzón del portal', 'Clarinete y piano, elegante como en Veracruz.');
 
   const MusicTrack(this.title, this.description);
 
@@ -44,6 +60,9 @@ class GameAudio {
   /// Silencia todo (música y efectos) sin perder los volúmenes.
   bool muted = false;
   MusicTrack track = MusicTrack.son;
+
+  /// Ya se leyeron los ajustes guardados (ver `Prefs.loadAudio`).
+  bool settingsLoaded = false;
 
   /// Los sonidos se mezclan entre sí. Por defecto, en Android cada
   /// reproductor pide el "foco de audio" y al sonar un efecto se detenía la

@@ -8,7 +8,17 @@ import '../palette.dart';
 import 'food_painters.dart';
 
 /// Fondos que se pueden elegir para la pantalla de juego.
-enum GameBackdrop { classic, papelPicado, talavera, picor, mercado, lluvia }
+enum GameBackdrop {
+  classic,
+  papelPicado,
+  talavera,
+  picor,
+  mercado,
+  lluvia,
+  mariachi,
+  agave,
+  cempasuchil,
+}
 
 extension GameBackdropInfo on GameBackdrop {
   String get title => switch (this) {
@@ -18,6 +28,9 @@ extension GameBackdropInfo on GameBackdrop {
         GameBackdrop.picor => 'El picor del nivel',
         GameBackdrop.mercado => 'Mercado de noche',
         GameBackdrop.lluvia => 'Lluvia de ingredientes',
+        GameBackdrop.mariachi => 'Serenata de mariachi',
+        GameBackdrop.agave => 'Atardecer de agave',
+        GameBackdrop.cempasuchil => 'Flores de cempasúchil',
       };
 
   String get description => switch (this) {
@@ -32,6 +45,12 @@ extension GameBackdropInfo on GameBackdrop {
           'Focos de feria que parpadean y vapor de los puestos.',
         GameBackdrop.lluvia =>
           'Ingredientes que caen despacio; al perder, solo chiles.',
+        GameBackdrop.mariachi =>
+          'Mariachis bajo la luna; al ganar, llueven notas.',
+        GameBackdrop.agave =>
+          'Campo de agave azul al atardecer, con pájaros y luciérnagas.',
+        GameBackdrop.cempasuchil =>
+          'Arcos de flores, pétalos que caen y luz de veladoras.',
       };
 
   /// Si los paneles y textos deben ir en tono oscuro sobre este fondo.
@@ -42,6 +61,9 @@ extension GameBackdropInfo on GameBackdrop {
         GameBackdrop.picor => level >= 4,
         GameBackdrop.mercado => true,
         GameBackdrop.lluvia => true,
+        GameBackdrop.mariachi => true,
+        GameBackdrop.agave => true,
+        GameBackdrop.cempasuchil => true,
       };
 
   /// Fondo guardado; si no hay ninguno, el papel picado.
@@ -90,6 +112,9 @@ CustomPainter? backdropPainter(
     GameBackdrop.picor => _PicorPainter(clock),
     GameBackdrop.mercado => _MercadoPainter(clock),
     GameBackdrop.lluvia => _LluviaPainter(clock, dpr),
+    GameBackdrop.mariachi => _MariachiPainter(clock),
+    GameBackdrop.agave => _AgavePainter(clock),
+    GameBackdrop.cempasuchil => _CempasuchilPainter(clock, dpr),
   };
 }
 
@@ -774,6 +799,802 @@ class _LluviaPainter extends _BackdropPainter {
           ..filterQuality = FilterQuality.medium,
       );
       c.restore();
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 6. Serenata de mariachi
+// ---------------------------------------------------------------------------
+
+class _MariachiPainter extends _BackdropPainter {
+  _MariachiPainter(super.clock);
+
+  static const _ink = Color(0xFF12071C);
+  static const _wood = Color(0xFF4A2433);
+  static const _gold = Color(0xFFF2C25B);
+  static const _tie = Color(0xFFD62839);
+
+  /// Instrumento de cada músico: 0 violín, 1 trompeta, 2 guitarrón,
+  /// 3 vihuela.
+  static const _band = [0, 1, 2, 1, 3, 0];
+
+  /// Un vaivén por compás (son a unos 100 golpes por minuto).
+  static const _bar = 1.2;
+
+  @override
+  void paint(Canvas c, Size size) {
+    final t = clock.t;
+    final w = size.width, h = size.height;
+    final rect = Offset.zero & size;
+    final won = clock.mood == BackdropMood.won;
+    final lost = clock.mood == BackdropMood.lost;
+
+    c.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF0D0722), Color(0xFF2A0E3E), Color(0xFF5C1733)],
+          stops: [0, 0.62, 1],
+        ).createShader(rect),
+    );
+
+    // Estrellas.
+    for (var i = 0; i < 36; i++) {
+      final a =
+          0.15 + 0.25 * (0.5 + 0.5 * sin(t * (0.5 + _hash(i, 11)) + i * 2.1));
+      c.drawCircle(
+          Offset(w * _hash(i, 12), h * 0.6 * _hash(i, 13)),
+          0.8 + 0.7 * _hash(i, 14),
+          Paint()..color = Colors.white.withValues(alpha: a));
+    }
+
+    // Luna llena.
+    final moon = Offset(w * 0.82, h * 0.12);
+    c.drawCircle(
+      moon,
+      70,
+      Paint()
+        ..shader =
+            const RadialGradient(colors: [Color(0x55FFF1C9), Color(0x00FFF1C9)])
+                .createShader(Rect.fromCircle(center: moon, radius: 70)),
+    );
+    c.drawCircle(moon, 24, Paint()..color = const Color(0xFFFFF1C9));
+    final crater = Paint()..color = const Color(0x249C7A4E);
+    for (final (dx, dy, r) in [
+      (-7.0, -5.0, 5.0),
+      (6.0, 4.0, 4.0),
+      (-2.0, 9.0, 3.0),
+      (9.0, -8.0, 2.5),
+    ]) {
+      c.drawCircle(moon + Offset(dx, dy), r, crater);
+    }
+
+    // Luz cálida del escenario detrás de los músicos.
+    final stage = Rect.fromCircle(
+        center: Offset(w / 2, h + 30), radius: max(w, 260.0) * 0.75);
+    c.drawRect(
+      rect,
+      Paint()
+        ..shader = RadialGradient(colors: [
+          const Color(0xFFFF9A3C).withValues(alpha: lost ? 0.2 : 0.42),
+          const Color(0x00FF9A3C),
+        ]).createShader(stage),
+    );
+
+    // Piso de la plaza.
+    final floorY = h - 14;
+    c.drawRect(Rect.fromLTRB(0, floorY, w, h),
+        Paint()..color = const Color(0xFF1C0A1F));
+
+    // Músicos, que se mecen al ritmo (al ganar, brincan).
+    final n = (w / 70).floor().clamp(4, _band.length);
+    final gap = w / n;
+    final feet = <Offset>[];
+    for (var i = 0; i < n; i++) {
+      final phase = t * 2 * pi / _bar + i * 0.9;
+      final sway = (won ? 0.08 : 0.035) * sin(phase);
+      final hop = (won ? 7.0 : 1.2) * sin(phase * 2).abs();
+      final p = Offset(gap * (i + 0.5), floorY + 2 - hop);
+      feet.add(p);
+      c.save();
+      c.translate(p.dx, p.dy);
+      c.rotate(sway);
+      _musician(c, _band[i % _band.length], t, i);
+      c.restore();
+    }
+
+    // Notas que salen de los instrumentos y suben.
+    final count = won ? 28 : (lost ? 6 : 12);
+    final rise = h * 0.6;
+    for (var i = 0; i < count; i++) {
+      final speed = (22 + 18 * _hash(i, 21)) * (won ? 1.8 : (lost ? 0.5 : 1.0));
+      final period = rise / speed;
+      final local = ((t + _hash(i, 22) * period) % period) / period;
+      final from = feet[i % feet.length];
+      final x = from.dx + (_hash(i, 23) - 0.5) * 50 + sin(t * 1.4 + i) * 14;
+      final y = from.dy - 95 - local * rise;
+      final a = sin(pi * local) * (lost ? 0.35 : 0.85);
+      final s = 4.5 + 2.5 * _hash(i, 24);
+      final color = lost ? const Color(0xFF9C90B8) : const Color(0xFFFFD27A);
+      c.save();
+      c.translate(x, y);
+      c.rotate(0.25 * sin(t * 2 + i));
+      _note(c, s, color.withValues(alpha: a), _hash(i, 25) > 0.6);
+      c.restore();
+    }
+  }
+
+  /// Corchea (o dos unidas) con la cabeza en (0, 0).
+  void _note(Canvas c, double s, Color color, bool pair) {
+    final fill = Paint()..color = color;
+    final stem = Paint()
+      ..color = color
+      ..strokeWidth = s * 0.28
+      ..strokeCap = StrokeCap.round;
+    void head(double dx) {
+      c.save();
+      c.translate(dx, 0);
+      c.rotate(-0.4);
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset.zero, width: s * 1.5, height: s * 1.05),
+          fill);
+      c.restore();
+      c.drawLine(Offset(dx + s * 0.62, -s * 0.15),
+          Offset(dx + s * 0.62, -s * 3), stem);
+    }
+
+    head(0);
+    if (pair) {
+      head(s * 2.2);
+      c.drawRect(Rect.fromLTRB(s * 0.48, -s * 3.1, s * 2.96, -s * 2.45), fill);
+    } else {
+      c.drawPath(
+        Path()
+          ..moveTo(s * 0.62, -s * 3)
+          ..quadraticBezierTo(s * 1.9, -s * 2.3, s * 1.5, -s * 1.1)
+          ..quadraticBezierTo(s * 1.6, -s * 2.0, s * 0.62, -s * 2.2)
+          ..close(),
+        fill,
+      );
+    }
+  }
+
+  /// Silueta de un mariachi con traje de charro, parado en (0, 0).
+  void _musician(Canvas c, int kind, double t, int i) {
+    final ink = Paint()..color = _ink;
+    final gold = Paint()..color = _gold.withValues(alpha: 0.85);
+    final trim = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = _gold.withValues(alpha: 0.7);
+    final arm = Paint()
+      ..color = _ink
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+
+    // Botas y pantalón ajustado.
+    for (final x in [-11.0, 2.0]) {
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(x, -5, 9, 5), const Radius.circular(2)),
+          ink);
+    }
+    c.drawPath(
+        Path()
+          ..moveTo(-9, -44)
+          ..lineTo(-0.8, -44)
+          ..lineTo(-2.5, -4)
+          ..lineTo(-8.5, -4)
+          ..close(),
+        ink);
+    c.drawPath(
+        Path()
+          ..moveTo(0.8, -44)
+          ..lineTo(9, -44)
+          ..lineTo(8.5, -4)
+          ..lineTo(2.5, -4)
+          ..close(),
+        ink);
+    // Botonadura de plata en las costuras.
+    for (var k = 0; k < 7; k++) {
+      final y = -40 + k * 5.5;
+      final dx = 9.4 - k * 0.1;
+      c.drawCircle(Offset(-dx, y), 0.9, gold);
+      c.drawCircle(Offset(dx, y), 0.9, gold);
+    }
+    // Chaquetilla corta, cabeza y moño.
+    c.drawPath(
+        Path()
+          ..moveTo(-10, -42)
+          ..lineTo(10, -42)
+          ..lineTo(12, -63)
+          ..quadraticBezierTo(0, -68, -12, -63)
+          ..close(),
+        ink);
+    c.drawCircle(const Offset(0, -71), 6.5, ink);
+    final tie = Paint()..color = _tie;
+    for (final d in [-5.0, 5.0]) {
+      c.drawPath(
+          Path()
+            ..moveTo(0, -64)
+            ..lineTo(d, -66.5)
+            ..lineTo(d, -61.5)
+            ..close(),
+          tie);
+    }
+    // Sombrero de ala ancha con galón dorado.
+    final brim =
+        Rect.fromCenter(center: const Offset(0, -76), width: 48, height: 9);
+    c.drawOval(brim, ink);
+    c.drawPath(
+        Path()
+          ..moveTo(-8.5, -77)
+          ..cubicTo(-9, -88, -4, -95, 0, -95)
+          ..cubicTo(4, -95, 9, -88, 8.5, -77)
+          ..close(),
+        ink);
+    c.drawArc(brim, 0.1, pi - 0.2, false, trim);
+    c.drawLine(
+        const Offset(-8.6, -80),
+        const Offset(8.6, -80),
+        Paint()
+          ..color = _gold.withValues(alpha: 0.7)
+          ..strokeWidth = 1.4);
+
+    final beat = t * 2 * pi / (_bar / 2) + i;
+    final wood = Paint()..color = _wood;
+    switch (kind) {
+      case 0: // Violín bajo la barbilla y el arco que va y viene.
+        c.drawLine(const Offset(-11, -60), const Offset(-23, -57), arm);
+        c.save();
+        c.translate(-9, -63);
+        c.rotate(-0.35);
+        final body = Rect.fromCenter(center: Offset.zero, width: 15, height: 9);
+        c.drawLine(
+            const Offset(-6, 0),
+            const Offset(-18, 0),
+            Paint()
+              ..color = _wood
+              ..strokeWidth = 2.2);
+        c.drawOval(body, wood);
+        c.drawOval(body, trim);
+        c.restore();
+        const dir = Offset(-0.919, -0.394);
+        final hand = const Offset(12, -54) + dir * (5 * sin(beat));
+        c.drawPath(
+            Path()
+              ..moveTo(11, -61)
+              ..lineTo(16, -52)
+              ..lineTo(hand.dx, hand.dy),
+            arm);
+        c.drawLine(
+            hand,
+            hand + dir * 34,
+            Paint()
+              ..color = _gold.withValues(alpha: 0.8)
+              ..strokeWidth = 1);
+      case 1: // Trompeta dorada hacia arriba.
+        c.drawLine(const Offset(-10, -60), const Offset(5, -68), arm);
+        c.drawLine(const Offset(10, -60), const Offset(10, -69), arm);
+        c.save();
+        c.translate(4, -71);
+        c.rotate(-0.25 + 0.06 * sin(beat));
+        c.drawRect(const Rect.fromLTWH(0, -1.2, 20, 2.4), gold);
+        for (final x in [6.0, 8.5, 11.0]) {
+          c.drawRect(Rect.fromLTWH(x, -5, 1.6, 4), gold);
+        }
+        c.drawPath(
+            Path()
+              ..moveTo(18, -1.5)
+              ..lineTo(26, -5.5)
+              ..lineTo(26, 5.5)
+              ..lineTo(18, 1.5)
+              ..close(),
+            gold);
+        c.drawCircle(
+            const Offset(25, -3),
+            1.2,
+            Paint()
+              ..color = Colors.white
+                  .withValues(alpha: 0.4 + 0.4 * (0.5 + 0.5 * sin(beat))));
+        c.restore();
+      default: // Guitarrón (grande) o vihuela (chica), rasgueados.
+        final big = kind == 2;
+        c.save();
+        c.translate(big ? 1 : 2, big ? -50 : -54);
+        c.rotate(big ? -0.5 : -0.55);
+        final neck = big ? 30.0 : 24.0;
+        c.drawRect(Rect.fromLTWH(-2, -neck - 4, 4, neck), wood);
+        c.drawRect(Rect.fromLTWH(-3, -neck - 8, 6, 6), wood);
+        if (big) {
+          final body = RRect.fromRectAndRadius(
+              Rect.fromCenter(
+                  center: const Offset(0, 2), width: 30, height: 30),
+              const Radius.circular(12));
+          c.drawRRect(body, wood);
+          c.drawRRect(body, trim);
+          c.drawCircle(const Offset(0, -3), 4, ink);
+        } else {
+          final shape = Path()
+            ..addOval(Rect.fromCircle(center: const Offset(0, -4), radius: 7))
+            ..addOval(Rect.fromCircle(center: const Offset(0, 4), radius: 8.5));
+          c.drawPath(shape, wood);
+          c.drawCircle(const Offset(0, -1), 2.6, ink);
+        }
+        c.drawLine(
+            Offset(-5, big ? 10 : 8),
+            Offset(5, big ? 10 : 8),
+            Paint()
+              ..color = _gold.withValues(alpha: 0.7)
+              ..strokeWidth = 1.2);
+        c.restore();
+        c.drawLine(const Offset(-11, -60), Offset(-12, big ? -70 : -68), arm);
+        final strum = Offset(6 + 2.5 * sin(beat * 2), big ? -46 : -50);
+        c.drawPath(
+            Path()
+              ..moveTo(11, -60)
+              ..lineTo(13, -52)
+              ..lineTo(strum.dx, strum.dy),
+            arm);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 7. Atardecer de agave
+// ---------------------------------------------------------------------------
+
+class _AgavePainter extends _BackdropPainter {
+  _AgavePainter(super.clock);
+
+  /// El campo (cerros y agaves) no se mueve: se graba una vez por tamaño.
+  static final Map<Size, ui.Picture> _fields = {};
+
+  static double _horizon(Size s) => s.height * 0.76;
+
+  static ui.Picture _field(Size size) {
+    if (_fields.length > 6) _fields.clear();
+    return _fields.putIfAbsent(size, () {
+      final rec = ui.PictureRecorder();
+      _paintField(Canvas(rec), size);
+      return rec.endRecording();
+    });
+  }
+
+  static void _paintField(Canvas c, Size size) {
+    final w = size.width, h = size.height, hz = _horizon(size);
+    // Cerros lejanos y cercanos (líneas suaves).
+    for (final (color, base, amp, seed) in [
+      (const Color(0xFF9A4A78), hz + 2, 46.0, 3.0),
+      (const Color(0xFF5E2660), hz + 6, 24.0, 7.0),
+    ]) {
+      const steps = 12;
+      final pts = [
+        for (var k = 0; k <= steps; k++)
+          Offset(
+            w * k / steps,
+            base -
+                amp *
+                    (0.3 +
+                        0.7 *
+                            (0.5 +
+                                0.5 *
+                                    sin(k * 1.3 + seed) *
+                                    cos(k * 0.45 + seed * 0.5))),
+          ),
+      ];
+      final p = Path()
+        ..moveTo(0, h)
+        ..lineTo(pts.first.dx, pts.first.dy);
+      for (var k = 1; k < pts.length; k++) {
+        final mid = (pts[k - 1] + pts[k]) / 2;
+        p.quadraticBezierTo(pts[k - 1].dx, pts[k - 1].dy, mid.dx, mid.dy);
+      }
+      p
+        ..lineTo(pts.last.dx, pts.last.dy)
+        ..lineTo(w, h)
+        ..close();
+      c.drawPath(p, Paint()..color = color);
+    }
+
+    final ground = Rect.fromLTRB(0, hz + 4, w, h);
+    c.drawRect(
+      ground,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF3B2050), Color(0xFF1B1230)],
+        ).createShader(ground),
+    );
+
+    // Hileras de agave, más grandes y oscuras mientras más cerca.
+    const rows = 6;
+    for (var r = 0; r < rows; r++) {
+      final k = (r + 1) / rows;
+      final depth = pow(k, 1.7).toDouble();
+      final y = hz + 8 + (h - hz - 4) * depth;
+      final s = 7 + 36 * depth;
+      final spacing = s * 1.9;
+      final color =
+          Color.lerp(const Color(0xFF5A6283), const Color(0xFF123640), k)!;
+      final light =
+          Color.lerp(const Color(0xFF8088A6), const Color(0xFF5A9C94), k)!;
+      final offset = (r.isOdd ? spacing / 2 : 0) + _hash(r, 41) * spacing * 0.3;
+      var j = 0;
+      for (var x = -spacing + offset; x < w + spacing; x += spacing, j++) {
+        _agave(c, Offset(x + (_hash(j, r + 50) - 0.5) * s * 0.4, y), s, color,
+            light);
+      }
+    }
+  }
+
+  static void _agave(
+      Canvas c, Offset base, double s, Color color, Color light) {
+    final fill = Paint()..color = color;
+    final rib = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = max(0.6, s * 0.025)
+      ..color = light.withValues(alpha: 0.75);
+    // De las hojas de afuera a las de en medio.
+    for (final a in [-1.25, 1.25, -0.95, 0.95, -0.62, 0.62, -0.3, 0.3, 0.0]) {
+      final len = s * (0.62 + 0.38 * cos(a));
+      final wid = s * 0.11;
+      final dir = Offset(sin(a), -cos(a));
+      final nrm = Offset(cos(a), sin(a));
+      final tip = base + dir * len;
+      final ctrl = base + dir * (len * 0.55) + nrm * (a.sign * len * 0.06);
+      final l = nrm * wid;
+      c.drawPath(
+        Path()
+          ..moveTo(base.dx - l.dx, base.dy - l.dy)
+          ..quadraticBezierTo(
+              ctrl.dx - l.dx * 0.8, ctrl.dy - l.dy * 0.8, tip.dx, tip.dy)
+          ..quadraticBezierTo(ctrl.dx + l.dx * 0.8, ctrl.dy + l.dy * 0.8,
+              base.dx + l.dx, base.dy + l.dy)
+          ..close(),
+        fill,
+      );
+      c.drawPath(
+        Path()
+          ..moveTo(base.dx, base.dy)
+          ..quadraticBezierTo(ctrl.dx, ctrl.dy, tip.dx, tip.dy),
+        rib,
+      );
+    }
+  }
+
+  @override
+  void paint(Canvas c, Size size) {
+    final t = clock.t;
+    final w = size.width, h = size.height;
+    final hz = _horizon(size);
+    final won = clock.mood == BackdropMood.won;
+
+    final sky = Rect.fromLTRB(0, 0, w, hz + 10);
+    c.drawRect(
+      sky,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFF241341),
+            Color(0xFF5E2361),
+            Color(0xFFB43E68),
+            Color(0xFFEE7B4A),
+            Color(0xFFFFC16A),
+          ],
+          stops: [0, 0.3, 0.55, 0.8, 1],
+        ).createShader(sky),
+    );
+
+    // Sol que se pone detrás de los cerros; al ganar, brilla más.
+    final r = (min(w, h) * 0.13).clamp(30.0, 64.0);
+    final sun = Offset(w * 0.5, hz - r * 0.35 + 3 * sin(t * 0.25));
+    final pulse =
+        won ? 1 + 0.3 * (0.5 + 0.5 * sin((t - clock.moodAt) * 4)) : 1.0;
+    c.drawCircle(
+      sun,
+      r * 3.2 * pulse,
+      Paint()
+        ..shader = const RadialGradient(colors: [
+          Color(0x88FFD27A),
+          Color(0x00FFD27A)
+        ]).createShader(Rect.fromCircle(center: sun, radius: r * 3.2 * pulse)),
+    );
+    c.drawCircle(
+      sun,
+      r,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFF3C4), Color(0xFFFFB04A)],
+        ).createShader(Rect.fromCircle(center: sun, radius: r)),
+    );
+
+    // Nubes alargadas que pasan despacio.
+    for (var i = 0; i < 6; i++) {
+      final len = 90 + 140 * _hash(i, 51);
+      final th = 6 + 8 * _hash(i, 52);
+      final y = hz * (0.12 + 0.62 * _hash(i, 53));
+      final speed = 3 + 6 * _hash(i, 54);
+      final x = ((t * speed + _hash(i, 55) * (w + len)) % (w + len)) - len;
+      final cloud = Paint()
+        ..color = Color.lerp(
+                const Color(0xFF9C5A9E), const Color(0xFFFFB7A0), y / hz)!
+            .withValues(alpha: 0.45)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(x, y, len, th), Radius.circular(th / 2)),
+          cloud);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(x + len * 0.25, y - th * 0.6, len * 0.5, th * 0.8),
+              Radius.circular(th / 2)),
+          cloud);
+    }
+
+    c.drawPicture(_field(size));
+
+    // Pájaros a lo lejos.
+    final bird = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xCC2A1130);
+    for (var i = 0; i < 4; i++) {
+      final speed = 16 + 10 * _hash(i, 61);
+      final x = ((t * speed + _hash(i, 62) * (w + 60)) % (w + 60)) - 30;
+      final y = hz * (0.25 + 0.35 * _hash(i, 63)) + sin(t * 0.8 + i) * 6;
+      final flap = sin(t * 7 + i * 2);
+      final wing = 5 + 2 * _hash(i, 64);
+      c.drawPath(
+        Path()
+          ..moveTo(x - wing, y - flap * wing * 0.5)
+          ..quadraticBezierTo(x - wing * 0.4, y - wing * 0.3, x, y)
+          ..quadraticBezierTo(
+              x + wing * 0.4, y - wing * 0.3, x + wing, y - flap * wing * 0.5),
+        bird,
+      );
+    }
+
+    // Luciérnagas sobre el campo.
+    for (var i = 0; i < 14; i++) {
+      final x = w * _hash(i, 71) + sin(t * 0.5 + i) * 20;
+      final y = hz +
+          (h - hz) * (0.1 + 0.7 * _hash(i, 72)) +
+          cos(t * 0.7 + i * 1.3) * 10;
+      final blink = 0.5 + 0.5 * sin(t * (1.5 + _hash(i, 73)) + i * 3);
+      final a = pow(blink, 3).toDouble() * (won ? 1 : 0.7);
+      c.drawCircle(
+          Offset(x, y),
+          5,
+          Paint()
+            ..color = const Color(0xFFFFE27A).withValues(alpha: a * 0.5)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
+      c.drawCircle(Offset(x, y), 1.3,
+          Paint()..color = const Color(0xFFFFF6C8).withValues(alpha: a));
+    }
+
+    // Al tocar un chile, el cielo se oscurece un momento.
+    if (clock.mood == BackdropMood.lost && clock.animating) {
+      final dt = t - clock.moodAt;
+      if (dt < 0.9) {
+        c.drawRect(
+            Offset.zero & size,
+            Paint()
+              ..color = const Color(0xFF7A0A2A)
+                  .withValues(alpha: 0.4 * (1 - dt / 0.9)));
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 8. Flores de cempasúchil
+// ---------------------------------------------------------------------------
+
+class _CempasuchilPainter extends _BackdropPainter {
+  _CempasuchilPainter(super.clock, this.dpr);
+
+  final double dpr;
+  static final Map<(int, double), ui.Image> _cache = {};
+
+  /// Tonos de flor: pétalos de afuera, de en medio y del centro.
+  static const _shades = [
+    [Color(0xFFE2620A), Color(0xFFF7841C), Color(0xFFFFA62E)],
+    [Color(0xFFEE8A0C), Color(0xFFFFA91F), Color(0xFFFFC94A)],
+    [Color(0xFFC94A0A), Color(0xFFE86A14), Color(0xFFFF8E2A)],
+  ];
+
+  /// Cada flor se dibuja una sola vez como imagen.
+  static ui.Image _flower(int shade, double dpr) =>
+      _cache.putIfAbsent((shade, dpr), () {
+        final rec = ui.PictureRecorder();
+        final c = Canvas(rec)..scale(dpr);
+        _paintFlower(c, 64, _shades[shade]);
+        final px = (64 * dpr).round();
+        return rec.endRecording().toImageSync(px, px);
+      });
+
+  static void _paintFlower(Canvas c, double s, List<Color> col) {
+    final ctr = Offset(s / 2, s / 2);
+    c.drawCircle(
+        ctr + Offset(0, s * 0.03),
+        s * 0.45,
+        Paint()
+          ..color = const Color(0x55000000)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2));
+    // Tres coronas de pétalos rizados, de afuera hacia adentro.
+    final rings = [
+      (s * 0.30, 16, s * 0.13, col[0]),
+      (s * 0.21, 13, s * 0.12, col[1]),
+      (s * 0.12, 9, s * 0.10, col[2]),
+    ];
+    for (var r = 0; r < rings.length; r++) {
+      final (rad, n, pr, color) = rings[r];
+      final edge = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = s * 0.014
+        ..color = Color.lerp(color, Colors.black, 0.3)!.withValues(alpha: 0.55);
+      for (var k = 0; k < n; k++) {
+        final a = k * 2 * pi / n + r * 0.4;
+        final p = ctr + Offset(cos(a), sin(a)) * rad;
+        c.drawCircle(p, pr, Paint()..color = color);
+        c.drawArc(
+            Rect.fromCircle(center: p, radius: pr), a - 0.9, 1.8, false, edge);
+      }
+    }
+    c.drawCircle(
+        ctr, s * 0.07, Paint()..color = Color.lerp(col[2], col[0], 0.6)!);
+    for (var k = 0; k < 6; k++) {
+      final a = k * pi / 3;
+      c.drawCircle(ctr + Offset(cos(a), sin(a)) * (s * 0.035), s * 0.012,
+          Paint()..color = const Color(0xAA8A3A00));
+    }
+  }
+
+  void _drawFlower(
+      Canvas c, Offset p, double size, int shade, double rot, double alpha) {
+    final img = _flower(shade, dpr);
+    c.save();
+    c.translate(p.dx, p.dy);
+    c.rotate(rot);
+    c.drawImageRect(
+      img,
+      Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+      Rect.fromCenter(center: Offset.zero, width: size, height: size),
+      Paint()
+        ..color = Colors.white.withValues(alpha: alpha)
+        ..filterQuality = FilterQuality.medium,
+    );
+    c.restore();
+  }
+
+  static const _petals = 22;
+  static const _wonExtra = 34;
+
+  @override
+  void paint(Canvas c, Size size) {
+    final t = clock.t;
+    final w = size.width, h = size.height;
+    final rect = Offset.zero & size;
+    final won = clock.mood == BackdropMood.won;
+    final lost = clock.mood == BackdropMood.lost;
+
+    c.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF341040), Color(0xFF56164F), Color(0xFF2A0B33)],
+          stops: [0, 0.5, 1],
+        ).createShader(rect),
+    );
+
+    // Luz de veladoras desde abajo.
+    final glow =
+        Rect.fromCircle(center: Offset(w / 2, h + 40), radius: max(w, h) * 0.6);
+    c.drawRect(
+      rect,
+      Paint()
+        ..shader = RadialGradient(colors: [
+          const Color(0xFFFF9A2E).withValues(alpha: lost ? 0.16 : 0.35),
+          const Color(0x00FF9A2E),
+        ]).createShader(glow),
+    );
+
+    // Destellos de las veladoras que suben despacio.
+    for (var i = 0; i < 16; i++) {
+      final r = 6 + 12 * _hash(i, 81);
+      final speed = 6 + 10 * _hash(i, 82);
+      final span = h + 60;
+      final y = h + 30 - ((t * speed + _hash(i, 83) * span) % span);
+      final x = w * _hash(i, 84) + sin(t * 0.4 + i) * 10;
+      final flicker = 0.75 + 0.25 * sin(t * (5 + 3 * _hash(i, 85)) + i);
+      final a = (0.08 + 0.1 * _hash(i, 86)) * flicker * (lost ? 0.5 : 1);
+      c.drawCircle(
+          Offset(x, y),
+          r,
+          Paint()
+            ..color = const Color(0xFFFFB347).withValues(alpha: a)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.6));
+    }
+
+    // Pétalos que caen dando vueltas; al ganar, una lluvia de pétalos.
+    final count = won ? _petals + _wonExtra : _petals;
+    final span = h + 40;
+    final since = t - clock.moodAt;
+    for (var i = 0; i < count; i++) {
+      final speed =
+          (20 + 18 * _hash(i, 91)) * (won ? 1.5 : 1) * (lost ? 1.3 : 1);
+      final x = w * _hash(i, 92) + sin(t * 1.2 + i) * 18;
+      double y;
+      if (i >= _petals) {
+        y = -20 - _hash(i, 93) * span * 0.6 + since * speed * 2.2;
+        if (y > h + 20) y = ((y + 20) % span) - 20;
+      } else {
+        y = ((t * speed + _hash(i, 93) * span) % span) - 20;
+      }
+      final dir = _hash(i, 94) > 0.5 ? 1 : -1;
+      final rot = t * (1 + 2 * _hash(i, 95)) * dir + _hash(i, 96) * 6;
+      final flip = max(0.25, cos(t * 3 + i).abs());
+      var color = _shades[i % 3][1];
+      if (lost) color = Color.lerp(color, const Color(0xFF6A4A5A), 0.5)!;
+      c.save();
+      c.translate(x, y);
+      c.rotate(rot);
+      c.drawOval(
+          Rect.fromCenter(center: Offset.zero, width: 7 * flip, height: 4.5),
+          Paint()..color = color.withValues(alpha: 0.85));
+      c.restore();
+    }
+
+    final alpha = lost ? 0.75 : 1.0;
+    final swing = won ? 3.0 : 1.0;
+
+    // Columnas de flores a los lados, a medio salir de la pantalla.
+    var k = 0;
+    for (final x in [-2.0, w + 2]) {
+      for (var y = 70.0; y < h + 12; y += 24, k++) {
+        _drawFlower(c, Offset(x + sin(t * 0.9 + k * 0.7) * swing, y), 24, k % 3,
+            _hash(k, 97) * 6, alpha);
+      }
+    }
+
+    // Dos arcos de flores arriba, como en un altar.
+    for (final (y0, sag, seed) in [(-4.0, 8.0, 0), (18.0, 30.0, 1)]) {
+      final n = (w / 22).ceil();
+      for (var j = 0; j < n; j++) {
+        final s = (j + 0.5) / n;
+        final x = -10 + s * (w + 20);
+        final y = y0 +
+            4 * sag * s * (1 - s) +
+            sin(t * 1.1 + j * 0.5 + seed) * 1.5 * swing;
+        if (j.isOdd) {
+          // Hojitas entre flor y flor.
+          c.save();
+          c.translate(x, y + 9);
+          c.rotate(_hash(j, 98 + seed) - 0.5);
+          c.drawOval(
+              const Rect.fromLTWH(-6, -2.5, 12, 5),
+              Paint()
+                ..color = const Color(0xFF2F6B2A).withValues(alpha: alpha));
+          c.restore();
+        }
+        _drawFlower(c, Offset(x, y), 22 + 4 * _hash(j, 99 + seed),
+            (j + seed) % 3, _hash(j, 90 + seed) * 6, alpha);
+      }
     }
   }
 }

@@ -10,7 +10,7 @@ Destapa ya no usa nada de Pokémon, pero estos 6 puntos todavía lo hacen recono
 - [x] 2\. Sistema de notas: otra forma de marcar casillas
 - [x] 3\. Tablero y estética: un tema visual propio
 - [ ] 4\. Tablas de dificultad: reemplazarlas por un generador propio
-- [ ] 5\. Retirarse y reglas de nivel: una progresión propia
+- [ ] 5\. Retirarse y reglas de nivel: una progresión propia (el botón de retirarse ya se quitó)
 - [ ] 6\. Giro propio: al menos una mecánica que el original no tiene
 
 ## 1. Pistas de filas y columnas
@@ -53,8 +53,8 @@ Hoy el tablero usa fieltro verde, borde café, un marcador de monedas tipo casin
 | D. Cocina mexicana | Las casillas son tapas de ollas; los números son ingredientes y las bombas son chiles muy picantes | Original, con humor y sello local | Las bromas o el estilo pueden no entenderse igual fuera de México |
 
 **Decisión: D, cocina mexicana (hecho).**
-- Casillas: tapas de olla de barro con puntos pintados. Al destaparlas aparece el ingrediente con su valor en una insignia: frijol = 1, elote = 2, aguacate = 3, chile = bomba.
-- Tablero: mantel de rayas tipo sarape en tonos suaves, con flecos, en lugar del fieltro verde con borde café.
+- Casillas: tapas de olla de barro con puntos pintados. Al destaparlas aparece el ingrediente (frijol = 1, elote = 2, aguacate = 3, chile = bomba). La insignia con el valor se quitó a pedido (Dec 12, 2026): el valor se aprende en el tutorial y en "Cómo se juega".
+- Tablero: mesa de madera vista desde arriba, con un mantel de rayas tipo sarape encima (tela con textura, dobladillo y flecos), en lugar del fieltro verde con borde café.
 - Sin estética de casino: "monedas" ahora es "sazón" y el marcador está en tarjetas claras sobre el tablero, no en una caja café con números dorados.
 - El nivel salió de la esquina del tablero; solo se muestra en el marcador.
 - Todo el arte está dibujado en código en `lib/widgets/food_painters.dart`, sin imágenes externas. Se eliminó `bomb_painter.dart`.
@@ -90,7 +90,7 @@ Hoy el juego copia dos reglas del original: el botón para retirarse con las mon
 - Se pueden combinar. Por ejemplo, B (racha) como progresión principal y C (cofre) en lugar del botón de retirarse. Con el tema de cocina, el cofre podría ser "guardar en la alacena", para que no suene a apuesta.
 - A (vidas) o D (puntuación) encajan bien como **modos de juego** aparte, y pueden servir para el punto 6.
 - Depende del punto 4: con tamaños de tablero variables, la regla "bajar si destapaste menos ollas que tu nivel" cambia de todos modos.
-- Mientras tanto siguen las dos reglas del original (`quit()` y `dropTo` en `game_logic.dart`): **hay que cambiarlas antes de publicar**.
+- El botón "Retirarse con el sazón" ya se quitó (Dec 12, 2026). Sigue la regla de bajar de nivel (`dropTo` en `game_logic.dart`): **hay que cambiarla antes de publicar**.
 
 ## 6. Giro propio
 
