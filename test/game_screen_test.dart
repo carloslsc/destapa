@@ -60,6 +60,43 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  testWidgets('"Ver el mapa" quita el letrero y deja el botón abajo',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MaterialApp(home: GameScreen()));
+    await tester.pump();
+    await tester.pump();
+
+    final chile = find.byWidgetPredicate((w) => w is FlipTile && w.value == 0);
+    await tester.tap(chile.first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600)); // sale el letrero
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.text('Ver el mapa'), findsOneWidget);
+
+    await tester.tap(find.text('Ver el mapa'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('¡Nivel fallido!'), findsNothing);
+    expect(find.text('Ver el mapa'), findsNothing);
+    // Todo el tablero queda destapado y el botón para seguir, abajo.
+    expect(
+        find.byWidgetPredicate((w) => w is FlipTile && !w.open), findsNothing);
+    expect(find.text('Jugar otra vez'), findsOneWidget);
+
+    await tester.tap(find.text('Jugar otra vez'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.text('Jugar otra vez'), findsNothing);
+    expect(
+        find.byWidgetPredicate((w) => w is FlipTile && w.open), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
   testWidgets('Al ganar el nivel aparece "¡Nivel completado!"', (tester) async {
     tester.view.physicalSize = const Size(500, 1400);
     tester.view.devicePixelRatio = 1;

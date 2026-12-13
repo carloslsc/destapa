@@ -73,6 +73,10 @@ class _GameScreenState extends State<GameScreen>
   String _loseText = '¡Nivel fallido!';
   String? _loseSubtitle;
 
+  /// Al terminar la ronda, el jugador quitó el letrero para ver el tablero
+  /// completo ("Ver el mapa"); el botón para seguir pasa abajo del tablero.
+  bool _viewingMap = false;
+
   /// Paso actual del tutorial (nivel 0).
   int _step = 0;
   final _boardLink = LayerLink();
@@ -192,6 +196,7 @@ class _GameScreenState extends State<GameScreen>
     _greenFlash.reset();
     _winBanner.reset();
     _loseBanner.reset();
+    _viewingMap = false;
   }
 
   Future<void> _load() async {
@@ -387,29 +392,76 @@ class _GameScreenState extends State<GameScreen>
     }
   }
 
-  /// Botón al centro, debajo del letrero de fin de ronda.
+  /// Texto del botón para seguir después de la ronda.
+  String get _nextLabel => switch (game.status) {
+        RoundStatus.won =>
+          game.nextLevel > game.level ? 'Siguiente nivel' : 'Siguiente ronda',
+        RoundStatus.lost => 'Jugar otra vez',
+        _ => 'Jugar otra ronda',
+      };
+
+  IconData get _nextIcon => game.status == RoundStatus.won
+      ? Icons.arrow_forward_rounded
+      : Icons.replay_rounded;
+
+  /// Quita el letrero de fin de ronda para ver todo el tablero destapado.
+  void _viewMap() {
+    setState(() => _viewingMap = true);
+    for (final banner in [_winBanner, _loseBanner]) {
+      if (banner.value <= 0) continue;
+      // Salta a la parte en que se desvanece y la recorre rápido.
+      banner
+        ..value = max(banner.value, 0.82)
+        ..animateTo(1,
+            duration: Duration(milliseconds: _reduceMotion ? 0 : 280));
+    }
+  }
+
+  /// Botones al centro, debajo del letrero de fin de ronda: seguir y ver
+  /// el mapa.
   Widget? _bannerAction(bool won) {
-    if (game.playing || game.tutorial) return null;
-    final up = game.nextLevel > game.level;
-    final label =
-        won ? (up ? 'Siguiente nivel' : 'Siguiente ronda') : 'Jugar otra vez';
-    return FilledButton.icon(
-      onPressed: _next,
-      icon: Icon(won ? Icons.arrow_forward_rounded : Icons.replay_rounded),
-      label: Text(label),
-      style: FilledButton.styleFrom(
-        backgroundColor: Pal.cream,
-        foregroundColor: const Color(0xFF3B2314),
-        elevation: 6,
-        shadowColor: const Color(0x99000000),
-        padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 16),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: won ? levelWinGreen : levelLostRed, width: 3),
+    if (game.playing || game.tutorial || _viewingMap) return null;
+    final edge = won ? levelWinGreen : levelLostRed;
+    const brown = Color(0xFF3B2314);
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(color: edge, width: 3),
+    );
+    final text = GoogleFonts.figtree(fontWeight: FontWeight.w800, fontSize: 18);
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 12,
+      runSpacing: 10,
+      children: [
+        FilledButton.icon(
+          onPressed: _next,
+          icon: Icon(_nextIcon),
+          label: Text(_nextLabel),
+          style: FilledButton.styleFrom(
+            backgroundColor: Pal.cream,
+            foregroundColor: brown,
+            elevation: 6,
+            shadowColor: const Color(0x99000000),
+            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 16),
+            shape: shape,
+            textStyle: text,
+          ),
         ),
-        textStyle:
-            GoogleFonts.figtree(fontWeight: FontWeight.w800, fontSize: 18),
-      ),
+        FilledButton.icon(
+          onPressed: _viewMap,
+          icon: const Icon(Icons.map_rounded),
+          label: const Text('Ver el mapa'),
+          style: FilledButton.styleFrom(
+            backgroundColor: Pal.cream.withValues(alpha: 0.92),
+            foregroundColor: brown,
+            elevation: 6,
+            shadowColor: const Color(0x99000000),
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+            shape: shape,
+            textStyle: text,
+          ),
+        ),
+      ],
     );
   }
 
@@ -1143,10 +1195,12 @@ class _GameScreenState extends State<GameScreen>
       runSpacing: 8,
       children: [
         // Al ganar o perder, el botón va al centro, con el letrero; aquí solo
-        // queda para cuando el jugador se retira.
-        if (game.status == RoundStatus.quit)
-          FilledButton(
+        // queda para cuando el jugador se retira o está viendo el mapa.
+        if (game.status == RoundStatus.quit || (!game.playing && _viewingMap))
+          FilledButton.icon(
             onPressed: _next,
+            icon: Icon(_nextIcon),
+            label: Text(_nextLabel),
             style: FilledButton.styleFrom(
               backgroundColor: Pal.ink(context),
               foregroundColor: Pal.page(context),
@@ -1156,7 +1210,6 @@ class _GameScreenState extends State<GameScreen>
               textStyle: GoogleFonts.figtree(
                   fontWeight: FontWeight.w800, fontSize: 16),
             ),
-            child: const Text('Jugar otra ronda'),
           ),
         if (game.playing)
           OutlinedButton(
