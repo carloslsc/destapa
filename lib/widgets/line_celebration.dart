@@ -11,8 +11,9 @@ import '../palette.dart';
 /// pista da un gran salto y suelta confeti de papel picado, y aparece el
 /// letrero "¡Fila completa!" o "¡Columna completa!".
 ///
-/// Las líneas se numeran 0-4 (filas) y 5-9 (columnas). En la cuadrícula de
-/// 6 x 6, la posición 5 de cada línea es su pista.
+/// En un tablero de n × n, las líneas se numeran 0 a n-1 (filas) y n a
+/// 2n-1 (columnas). En la cuadrícula de (n+1) × (n+1), la posición n de cada
+/// línea es su pista.
 
 /// Duración total de la celebración.
 const lineCelebrationDuration = Duration(milliseconds: 1500);
@@ -21,15 +22,16 @@ const lineCelebrationDuration = Duration(milliseconds: 1500);
 /// se vea el ingrediente destapado.
 double _local(double t) => ((t - 0.07) / 0.93).clamp(0.0, 1.0);
 
-/// Momento (0-1) en que la luz pasa por la posición [k] de la línea.
-double _passAt(int k) => 0.04 + k * 0.07;
+/// Momento (0-1) en que la luz pasa por la posición [k] de una línea de
+/// [n] ollas: siempre llega a la pista al mismo tiempo.
+double _passAt(int k, int n) => 0.04 + k * 0.35 / n;
 
 /// Momento en que la luz llega a la pista (salto, confeti y letrero).
-final double _hintAt = _passAt(5);
+const double _hintAt = 0.39;
 
 /// Fracción del tiempo total en que la pista da su gran salto (para
 /// sincronizar la segunda vibración).
-double get lineCelebrationHintTime => 0.07 + _hintAt * 0.93;
+const double lineCelebrationHintTime = 0.07 + _hintAt * 0.93;
 
 /// Pseudoaleatorio fijo en [0, 1) para la pieza [k] y la semilla [seed].
 double _rand(int k, int seed) {
@@ -37,19 +39,20 @@ double _rand(int k, int seed) {
   return v - v.floorToDouble();
 }
 
-/// Posición (0-5) de la celda [r], [c] dentro de [line], o null si no está.
-int? _positionInLine(int line, int r, int c) {
-  if (line < 5) return r == line ? c : null;
-  return c == line - 5 ? r : null;
+/// Posición (0 a n) de la celda [r], [c] dentro de [line], o null si no
+/// está.
+int? _positionInLine(int line, int r, int c, int n) {
+  if (line < n) return r == line ? c : null;
+  return c == line - n ? r : null;
 }
 
 /// Escala del salto de la celda [r], [c] para una celebración de [line] en
 /// el instante [t] (0-1).
-double linePopScale(int line, double t, int r, int c) {
-  final k = _positionInLine(line, r, c);
+double linePopScale(int line, double t, int r, int c, int n) {
+  final k = _positionInLine(line, r, c, n);
   if (k == null) return 1;
-  final hint = k == 5;
-  final p = (_local(t) - _passAt(k)) / (hint ? 0.4 : 0.24);
+  final hint = k == n;
+  final p = (_local(t) - _passAt(k, n)) / (hint ? 0.4 : 0.24);
   if (p <= 0 || p >= 1) return 1;
   if (!hint) return 1 + 0.2 * sin(pi * p);
   // La pista crece mucho, rebota y se asienta.
@@ -64,6 +67,7 @@ class LineCelebrationPainter extends CustomPainter {
     required this.gap,
     required this.labelStyle,
     this.reduced = false,
+    this.lineLength = 5,
   });
 
   /// Celebraciones activas: (línea, progreso 0-1).
@@ -76,6 +80,9 @@ class LineCelebrationPainter extends CustomPainter {
 
   /// Con "reducir movimiento" solo se dibujan el marco y el letrero.
   final bool reduced;
+
+  /// Lado del tablero (ollas por línea).
+  final int lineLength;
 
   static const _confettiColors = [
     Color(0xFFE4407B), // rosa mexicano
@@ -90,7 +97,7 @@ class LineCelebrationPainter extends CustomPainter {
       Rect.fromLTWH(c * (cell + gap), r * (cell + gap), cell, cell);
 
   Rect _posRect(int line, int k) =>
-      line < 5 ? _cellRect(line, k) : _cellRect(k, line - 5);
+      line < lineLength ? _cellRect(line, k) : _cellRect(k, line - lineLength);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -107,7 +114,7 @@ class LineCelebrationPainter extends CustomPainter {
   void _paintEffects(Canvas canvas, int line, double u) {
     if (u <= 0 || u >= 1) return;
     final first = _posRect(line, 0);
-    final last = _posRect(line, 5);
+    final last = _posRect(line, lineLength);
     final band = RRect.fromRectAndRadius(
       first.expandToInclude(last).inflate(gap * 0.7),
       Radius.circular(cell * 0.34),
@@ -138,7 +145,7 @@ class LineCelebrationPainter extends CustomPainter {
     // Ráfaga de luz con estela que recorre la línea hasta la pista.
     final s = (u - 0.02) / 0.42;
     if (s > 0 && s < 1.15) {
-      final horizontal = line < 5;
+      final horizontal = line < lineLength;
       canvas.save();
       canvas.clipRRect(band);
       for (var trail = 3; trail >= 0; trail--) {
@@ -166,11 +173,11 @@ class LineCelebrationPainter extends CustomPainter {
 
     // En cada olla: destello, onda y chispas al paso de la luz.
     const sparks = [Pal.marigold, Colors.white, Pal.cream];
-    for (var k = 0; k <= 5; k++) {
-      final p = (u - _passAt(k)) / 0.3;
+    for (var k = 0; k <= lineLength; k++) {
+      final p = (u - _passAt(k, lineLength)) / 0.3;
       if (p <= 0 || p >= 1) continue;
       final c = _posRect(line, k).center;
-      final big = k == 5 ? 1.5 : 1.0;
+      final big = k == lineLength ? 1.5 : 1.0;
       canvas.drawCircle(
         c,
         cell * 0.5 * big,
@@ -229,7 +236,7 @@ class LineCelebrationPainter extends CustomPainter {
   void _paintLabel(Canvas canvas, Size size, int line, double u) {
     final p = (u - _hintAt + 0.03) / 0.62;
     if (p <= 0 || p >= 1) return;
-    final text = line < 5 ? '¡Fila completa!' : '¡Columna completa!';
+    final text = line < lineLength ? '¡Fila completa!' : '¡Columna completa!';
 
     // Entra de golpe (crece de más y se asienta), sube un poco y se va.
     final scale = reduced
@@ -258,7 +265,7 @@ class LineCelebrationPainter extends CustomPainter {
     ));
 
     // Centrado sobre la línea, sin salirse del tablero.
-    final band = _posRect(line, 0).expandToInclude(_posRect(line, 5));
+    final band = _posRect(line, 0).expandToInclude(_posRect(line, lineLength));
     final w = fill.width * scale;
     final cx = w >= size.width
         ? size.width / 2

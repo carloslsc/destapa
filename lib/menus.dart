@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'audio.dart';
+import 'game_logic.dart';
+import 'scores.dart';
 import 'palette.dart';
 import 'settings.dart';
 import 'widgets/backgrounds.dart';
@@ -192,9 +194,19 @@ Future<void> showConfigPanel(
   if (tutorial == true) onTutorial();
 }
 
-/// Tipos de juego. Por ahora solo el clásico; el espacio queda listo para
-/// los que vengan.
-Future<void> showModesPanel(BuildContext context) => showGamePanel<void>(
+/// Ícono de cada tipo de juego.
+IconData modeIcon(GameMode m) => switch (m) {
+      GameMode.clasico => Icons.grid_on_rounded,
+      GameMode.contrarreloj => Icons.timer_rounded,
+      GameMode.comanda => Icons.receipt_long_rounded,
+      GameMode.tapas => Icons.inventory_2_rounded,
+      GameMode.fiesta => Icons.celebration_rounded,
+    };
+
+/// Tipos de juego, cada uno con su explicación. Cada tipo guarda sus
+/// propias partidas. Devuelve el elegido (null si se cerró sin elegir).
+Future<GameMode?> showModesPanel(BuildContext context, GameMode current) =>
+    showGamePanel<GameMode>(
       context: context,
       builder: (context) => GamePanel(
         title: 'Tipos de juego',
@@ -203,28 +215,33 @@ Future<void> showModesPanel(BuildContext context) => showGamePanel<void>(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const OptionCard(
-              icon: Icons.grid_on_rounded,
-              title: 'Clásico',
-              text: 'Destapa todos los elotes y aguacates sin toparte un '
-                  'chile, y sube de nivel.',
-              selected: true,
-            ),
-            const SizedBox(height: 10),
-            const OptionCard(
-              icon: Icons.extension_rounded,
-              title: 'Próximamente',
-              text: 'Aquí aparecerán más formas de jugar.',
-              locked: true,
-            ),
-            _done(context),
+            for (final m in GameMode.values) ...[
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  GameAudio.shared.play(Sfx.boton);
+                  Prefs.save(Prefs.mode, m.name);
+                  Navigator.pop(context, m);
+                },
+                child: OptionCard(
+                  icon: modeIcon(m),
+                  title: m.title,
+                  text: m.explain,
+                  selected: m == current,
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
           ],
         ),
       ),
     );
 
-/// Dificultad. Por ahora solo la normal (por niveles).
-Future<void> showDifficultyPanel(BuildContext context) => showGamePanel<void>(
+/// Elige la dificultad. Cada una guarda su propia partida, así que cambiar
+/// no hace perder nada. Devuelve la elegida (null si se cerró sin elegir).
+Future<Difficulty?> showDifficultyPanel(
+        BuildContext context, Difficulty current) =>
+    showGamePanel<Difficulty>(
       context: context,
       builder: (context) => GamePanel(
         title: 'Dificultad',
@@ -233,29 +250,283 @@ Future<void> showDifficultyPanel(BuildContext context) => showGamePanel<void>(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const OptionCard(
-              icon: Icons.local_fire_department_rounded,
-              title: 'Normal',
-              text: 'Sube de nivel al ganar; cada nivel trae más chiles.',
-              selected: true,
+            Text(
+              'Conforme avanzas, el tablero crece de 4×4 a 7×7. Cada '
+              'corazón aguanta un chile; sin corazones, un chile termina la '
+              'partida. Cada dificultad guarda su propia partida.',
+              textAlign: TextAlign.center,
+              style: GameFonts.body(
+                  fontSize: 13.5, height: 1.4, color: PanelPal.muted),
             ),
-            const SizedBox(height: 10),
-            const OptionCard(
-              icon: Icons.local_fire_department_rounded,
-              title: 'Próximamente',
-              text: 'Aquí podrás elegir qué tan difícil quieres el juego.',
-              locked: true,
-            ),
-            _done(context),
+            const SizedBox(height: 12),
+            for (final d in Difficulty.values) ...[
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  GameAudio.shared.play(Sfx.boton);
+                  Prefs.save(Prefs.difficulty, d.name);
+                  Navigator.pop(context, d);
+                },
+                child: OptionCard(
+                  icon: Icons.local_fire_department_rounded,
+                  title: d.title,
+                  text: '${d.blurb} ${heartsText(d)}',
+                  selected: d == current,
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
           ],
         ),
       ),
     );
 
+/// Antes de jugar se elige la dificultad. Cada tarjeta dice cómo va su
+/// partida guardada. Devuelve la elegida (null si se cerró sin elegir).
+Future<Difficulty?> showPlayPanel(
+    BuildContext context, Difficulty current, GameMode mode) {
+  final summaries = Future.wait([
+    for (final d in Difficulty.values) Runs.summary(mode, d),
+  ]);
+  return showGamePanel<Difficulty>(
+    context: context,
+    builder: (context) => GamePanel(
+      title: 'Elige la dificultad',
+      icon: Icons.play_arrow_rounded,
+      onClose: () => Navigator.pop(context),
+      child: FutureBuilder<List<({int level, int hearts})?>>(
+        future: summaries,
+        builder: (context, snap) {
+          final runs = snap.data;
+          if (runs == null) return const SizedBox(height: 200);
+          String hearts(int n) => switch (n) {
+                0 => 'sin corazones',
+                1 => 'con 1 corazón',
+                _ => 'con $n corazones',
+              };
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(modeIcon(mode), color: Pal.clay, size: 22),
+                    const SizedBox(width: 6),
+                    Text(mode.title,
+                        style: GameFonts.body(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: PanelPal.muted)),
+                  ],
+                ),
+              ),
+              for (final d in Difficulty.values) ...[
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    GameAudio.shared.play(Sfx.boton);
+                    Prefs.save(Prefs.difficulty, d.name);
+                    Navigator.pop(context, d);
+                  },
+                  child: OptionCard(
+                    icon: Icons.local_fire_department_rounded,
+                    title: d.title,
+                    text: switch (runs[d.index]) {
+                      null => '${d.blurb} Partida nueva: empiezas '
+                          '${hearts(d.startHearts)}.',
+                      final r => 'Vas en el nivel ${r.level} '
+                          '${hearts(r.hearts)}.',
+                    },
+                    selected: d == current,
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
+/// "Empiezas con 2 corazones y ganas uno cada 3 niveles."
+String heartsText(Difficulty d) {
+  final start = switch (d.startHearts) {
+    0 => 'Empiezas sin corazones',
+    1 => 'Empiezas con 1 corazón',
+    final n => 'Empiezas con $n corazones',
+  };
+  return '$start y ganas uno cada ${d.heartEvery} niveles '
+      '(máximo $kMaxHearts).';
+}
+
+/// Mejores puntajes de cada tipo de juego y dificultad: el sazón total de
+/// las partidas terminadas. [highlight] marca un lugar (el de la partida
+/// que acaba de terminar).
+Future<void> showScoresPanel(BuildContext context,
+    {required Difficulty initial,
+    GameMode initialMode = GameMode.clasico,
+    int? highlight}) {
+  var d = initial;
+  var m = initialMode;
+  return showGamePanel<void>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setLocal) => GamePanel(
+        title: 'Mejores puntajes',
+        icon: Icons.emoji_events_rounded,
+        onClose: () => Navigator.pop(context),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GameSelector(
+              title: m.title,
+              subtitle: 'Tipo de juego',
+              previousTooltip: 'Tipo anterior',
+              nextTooltip: 'Tipo siguiente',
+              onPrevious: () => setLocal(() {
+                const all = GameMode.values;
+                m = all[(m.index - 1 + all.length) % all.length];
+              }),
+              onNext: () => setLocal(() {
+                const all = GameMode.values;
+                m = all[(m.index + 1) % all.length];
+              }),
+            ),
+            const SizedBox(height: 8),
+            GameSelector(
+              title: d.title,
+              subtitle: 'Los ${Scores.keep} mejores',
+              previousTooltip: 'Dificultad anterior',
+              nextTooltip: 'Dificultad siguiente',
+              onPrevious: () => setLocal(() {
+                const all = Difficulty.values;
+                d = all[(d.index - 1 + all.length) % all.length];
+              }),
+              onNext: () => setLocal(() {
+                const all = Difficulty.values;
+                d = all[(d.index + 1) % all.length];
+              }),
+            ),
+            const SizedBox(height: 12),
+            FutureBuilder<List<ScoreEntry>>(
+              key: ValueKey((m, d)),
+              future: Scores.load(m, d),
+              builder: (context, snap) {
+                final list = snap.data;
+                if (list == null) return const SizedBox(height: 80);
+                if (list.isEmpty) {
+                  return PanelWell(
+                    child: Text(
+                      'Aún no hay puntajes. Termina una partida de este '
+                      'tipo y dificultad para aparecer aquí.',
+                      textAlign: TextAlign.center,
+                      style: GameFonts.body(
+                          fontSize: 14, height: 1.4, color: PanelPal.muted),
+                    ),
+                  );
+                }
+                return Column(
+                  children: [
+                    for (var k = 0; k < list.length; k++)
+                      _ScoreRow(
+                        rank: k + 1,
+                        entry: list[k],
+                        highlight: d == initial &&
+                            m == initialMode &&
+                            highlight == k + 1,
+                      ),
+                  ],
+                );
+              },
+            ),
+            _done(context),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _ScoreRow extends StatelessWidget {
+  const _ScoreRow(
+      {required this.rank, required this.entry, required this.highlight});
+
+  final int rank;
+  final ScoreEntry entry;
+  final bool highlight;
+
+  static const _months = [
+    'ene', 'feb', 'mar', 'abr', 'may', 'jun', //
+    'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final medal = switch (rank) {
+      1 => const Color(0xFFF2B705),
+      2 => const Color(0xFFB8C2CC),
+      3 => const Color(0xFFCD7F45),
+      _ => const Color(0xFFE6D3B5),
+    };
+    final date = entry.date;
+    final when = '${date.day} ${_months[date.month - 1]} ${date.year}';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+      decoration: BoxDecoration(
+        color: highlight ? const Color(0xFFFFF0C2) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: highlight ? Pal.marigold : const Color(0x33B5532B),
+          width: highlight ? 3 : 1.5,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: medal, shape: BoxShape.circle),
+            child: Text('$rank',
+                style: GameFonts.display(fontSize: 17, color: PanelPal.ink)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(formatScore(entry.score),
+                      style: GameFonts.display(
+                          fontSize: 20, height: 1.1, color: Pal.clay)),
+                ),
+                Text(
+                  '${entry.finished ? '¡Partida completa!' : 'Nivel ${entry.level}'}'
+                  ' · $when',
+                  style: GameFonts.body(fontSize: 12.5, color: PanelPal.muted),
+                ),
+              ],
+            ),
+          ),
+          if (highlight)
+            const Icon(Icons.star_rounded, color: Pal.marigold, size: 26),
+        ],
+      ),
+    );
+  }
+}
+
 /// Reglas del juego, en un panel.
 Future<void> showHowToPanel(BuildContext context) {
   final p = GameFonts.body(fontSize: 15, height: 1.5, color: PanelPal.ink);
-  const lines = [
+  final lines = [
     'Cada olla esconde un frijol (vale 1), un elote (vale 2), un aguacate '
         '(vale 3) o un chile muy picante. Al destapar un ingrediente, el '
         'sazón de la ronda se multiplica por su valor.',
@@ -263,10 +534,13 @@ Future<void> showHowToPanel(BuildContext context) {
         '(en la olla) y cuántos chiles tiene (un chile dibujado por cada '
         'uno; un chile con la señal de prohibido si no tiene ninguno). Su color avisa el '
         'peligro: verde sin chiles, amarillo 1, naranja 2 y rojo 3 o más.',
-    'Ganas la ronda al destapar todos los elotes y aguacates, y subes de '
-        'nivel. Si te toca un chile pierdes el sazón de la ronda y se '
-        'muestran todos los chiles en rojo. Si destapaste menos ollas que '
-        'tu nivel, bajas de nivel.',
+    'Superas el nivel al destapar todos los elotes y aguacates. Conforme '
+        'avanzas, el tablero crece de 4×4 a 7×7; el sazón de cada nivel se '
+        'suma a tu sazón total.',
+    'Cada corazón aguanta un chile: si destapas uno, pierdes un corazón y '
+        'sigues en el mismo tablero. Si te toca un chile sin corazones, se '
+        'acaba la partida y tu sazón total entra a los mejores puntajes. '
+        'Ganas corazones al avanzar (máximo $kMaxHearts).',
     'Para anotar, mantén presionada una olla: se abre un menú circular '
         'con el chile, el frijol, el elote y el aguacate. Toca uno para '
         'anotarlo (o quitarlo si ya estaba) y el menú se cierra.',

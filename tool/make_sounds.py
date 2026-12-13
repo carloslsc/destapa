@@ -529,6 +529,20 @@ def sfx_ui():
     save("boton", b, peak=0.7)
 
 
+def sfx_heart():
+    # Corazón ganado: arpa que sube rápido, campanitas brillantes y un acorde
+    # mayor que se queda sonando (algo bueno pasó).
+    b = silence(2.0)
+    for k, m in enumerate([60, 64, 67, 72, 76, 79, 84]):
+        mix(b, k * 0.045, harp(midi(m), 1.0, 0.45))
+    for k, m in enumerate([88, 91, 96]):
+        mix(b, 0.3 + k * 0.08, bell(midi(m), 1.1, 0.35))
+    for m in [72, 76, 79]:
+        mix(b, 0.32, marimba(midi(m), 0.9, 0.5, soft=True))
+    mix(b, 0.32, soft_bass(midi(48), 1.2, 0.5))
+    save("corazon", reverb(b, 0.25), peak=0.8)
+
+
 def sfx_win():
     # Fanfarria de trompeta (la segunda, una tercera abajo) con guitarra.
     b = silence(2.2)
@@ -869,6 +883,7 @@ JOBS = {
     "nivel": sfx_win,
     "notas": sfx_notes,
     "ui": sfx_ui,
+    "corazon": sfx_heart,
     "vals": music_vals,
     "son": music_son,
     "bolero": music_bolero,

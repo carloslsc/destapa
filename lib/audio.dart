@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 /// Efectos de sonido (archivos en assets/sounds/, hechos con
 /// tool/make_sounds.py).
 /// [nota]: se abre el menú de notas; [lapiz]: se elige una nota;
-/// [boton]: se toca un botón de menú.
+/// [boton]: se toca un botón de menú; [corazon]: se gana un corazón.
 enum Sfx {
   frijol,
   elote,
@@ -17,7 +17,8 @@ enum Sfx {
   nivel,
   nota,
   lapiz,
-  boton
+  boton,
+  corazon
 }
 
 /// Temas de música de fondo.

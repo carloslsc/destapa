@@ -156,7 +156,8 @@ class TablePainter extends CustomPainter {
           path.lineTo(
               gx + sin(y / (18 + 7 * _hash(g, p)) + p * 1.7 + g) * 1.6, y);
         }
-        grain.color = _woodDark.withValues(alpha: 0.18 + 0.14 * _hash(g, p + 3));
+        grain.color =
+            _woodDark.withValues(alpha: 0.18 + 0.14 * _hash(g, p + 3));
         c.drawPath(path, grain);
       }
       // Junta entre tablones.

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:destapa/audio.dart';
 import 'package:destapa/game_logic.dart';
 import 'package:destapa/game_screen.dart';
@@ -69,8 +71,11 @@ void main() {
     tester.view.physicalSize = const Size(500, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues(
-        {'destapa_level': 3, 'destapa_backdrop': 'classic'});
+    SharedPreferences.setMockInitialValues({
+      'destapa_difficulty': 'aprendiz',
+      'destapa_run_aprendiz': '{"level":3,"total":40,"hearts":2}',
+      'destapa_backdrop': 'classic'
+    });
     await tester.pumpWidget(const MaterialApp(home: GameScreen()));
     await tester.pump();
     await tester.pump();
@@ -79,7 +84,8 @@ void main() {
     await tester.pump();
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('destapa_tutorial_done'), isTrue);
-    expect(prefs.getInt('destapa_level'), 3); // regresa a su nivel
+    // Regresa a su partida.
+    expect(jsonDecode(prefs.getString('destapa_run_aprendiz')!)['level'], 3);
     expect(find.textContaining('Paso '), findsNothing);
     await tester.pump(const Duration(seconds: 1));
   });
@@ -177,8 +183,10 @@ void main() {
     expect(find.textContaining('Paso '), findsNothing);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('destapa_tutorial_done'), isTrue);
-    expect(prefs.getInt('destapa_level'), 1);
-    expect(prefs.getInt('destapa_total'), 0);
+    // Sin dificultad guardada se juega en la moderada.
+    final run = jsonDecode(prefs.getString('destapa_run_taquero')!);
+    expect(run['level'], 1);
+    expect(run['total'], 0);
     await tester.pump(const Duration(seconds: 2));
     semantics.dispose();
   });

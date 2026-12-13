@@ -2,7 +2,6 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
-
 /// Base para los dibujos hechos en una caja de 64 x 64, escalada y centrada
 /// en el espacio disponible.
 abstract class Box64Painter extends CustomPainter {
@@ -173,20 +172,101 @@ Offset _gaze(Offset rest, Offset look) {
 Offset _rotate(Offset v, double a) =>
     Offset(v.dx * cos(a) - v.dy * sin(a), v.dx * sin(a) + v.dy * cos(a));
 
-// --- Caritas ---------------------------------------------------------------
+// --- Luz, volumen y caritas -------------------------------------------------
+//
+// Todos los personajes tienen la luz arriba a la derecha: un brillo suave de
+// ese lado, sombra propia abajo a la izquierda, un filo de luz rebotada en el
+// borde de la sombra y brillos especulares según el material. Los contornos
+// son de un tono oscuro del mismo color, no negros.
 
-const _faceInk = Color(0xFF1A0E08);
+const _faceInk = Color(0xFF24140C);
 
-/// Ojo redondo con pupila mirando un poco a un lado y su brillito.
-/// [blink] lo va cerrando (1 = cerrado, una rayita curva).
+/// Da volumen a [body]: luz en [lightAt], sombra en [shadowAt] (en
+/// coordenadas de su caja, -1 a 1) y, con [rim], un filo de luz rebotada en
+/// el borde contrario a la luz.
+void _volume(
+  Canvas c,
+  Path body, {
+  required Color light,
+  required Color shadow,
+  Color? rim,
+  double rimWidth = 1.6,
+  Alignment lightAt = const Alignment(0.55, -0.6),
+  Alignment shadowAt = const Alignment(-0.75, 0.85),
+}) {
+  final b = body.getBounds();
+  c.save();
+  c.clipPath(body);
+  c.drawRect(
+    b,
+    Paint()
+      ..shader = RadialGradient(
+        center: lightAt,
+        radius: 0.85,
+        colors: [light, light.withValues(alpha: 0)],
+      ).createShader(b),
+  );
+  c.drawRect(
+    b,
+    Paint()
+      ..shader = RadialGradient(
+        center: shadowAt,
+        radius: 0.95,
+        colors: [shadow, shadow.withValues(alpha: 0)],
+      ).createShader(b),
+  );
+  if (rim != null) {
+    // Lo que queda del cuerpo al restarle el mismo cuerpo movido hacia la
+    // luz: una lunita en el borde de la sombra.
+    final dir = Offset(lightAt.x, lightAt.y);
+    final shift = dir / dir.distance * rimWidth;
+    final crescent =
+        Path.combine(PathOperation.difference, body, body.shift(shift));
+    c.drawPath(crescent, Paint()..color = rim);
+  }
+  c.restore();
+}
+
+/// Sombra suave en el piso bajo el personaje.
+void _groundShadow(Canvas c, Offset p, double w, double h) {
+  final r = Rect.fromCenter(center: p, width: w, height: h);
+  c.drawOval(
+    r,
+    Paint()
+      ..shader = const RadialGradient(
+        colors: [Color(0x38000000), Color(0x00000000)],
+        stops: [0.2, 1],
+      ).createShader(r),
+  );
+}
+
+/// Brillo especular: un óvalo suave y un puntito más fuerte.
+void _sparkle(Canvas c, Offset p, double w, double h, double angle,
+    {double alpha = 0.55}) {
+  c.save();
+  c.translate(p.dx, p.dy);
+  c.rotate(angle);
+  c.drawOval(
+    Rect.fromCenter(center: Offset.zero, width: w, height: h),
+    Paint()..color = Colors.white.withValues(alpha: alpha),
+  );
+  c.drawCircle(Offset(w * 0.32, -h * 0.05), h * 0.32,
+      Paint()..color = Colors.white.withValues(alpha: min(1.0, alpha + 0.35)));
+  c.restore();
+}
+
+/// Ojo de caricatura: blanco con sombra arriba, iris café con pupila y dos
+/// brillos. [look] mueve el iris; [blink] lo va cerrando (1 = cerrado, una
+/// curva).
 void _eye(Canvas c, Offset p, double r,
     {Offset look = const Offset(0.2, 0.15), double blink = 0}) {
   if (blink >= 0.85) {
     c.drawPath(
       Path()
-        ..moveTo(p.dx - r, p.dy)
-        ..quadraticBezierTo(p.dx, p.dy + r * 0.6, p.dx + r, p.dy),
-      _stroke(_faceInk, r * 0.32),
+        ..moveTo(p.dx - r * 1.05, p.dy - r * 0.1)
+        ..quadraticBezierTo(
+            p.dx, p.dy + r * 0.75, p.dx + r * 1.05, p.dy - r * 0.1),
+      _stroke(_faceInk, r * 0.34),
     );
     return;
   }
@@ -196,53 +276,127 @@ void _eye(Canvas c, Offset p, double r,
     c.scale(1, 1 - blink);
     c.translate(-p.dx, -p.dy);
   }
-  c.drawCircle(p, r, Paint()..color = Colors.white);
-  c.drawCircle(p, r, _stroke(_faceInk, r * 0.24));
-  final pupil = p + look * r;
-  c.drawCircle(pupil, r * 0.56, Paint()..color = _faceInk);
-  c.drawCircle(pupil + Offset(-r * 0.2, -r * 0.24), r * 0.2,
+  final ball = Rect.fromCircle(center: p, radius: r);
+  c.drawOval(
+    ball,
+    Paint()
+      ..shader = const RadialGradient(
+        center: Alignment(0, 0.35),
+        radius: 0.9,
+        colors: [Colors.white, Color(0xFFE2DCEA)],
+      ).createShader(ball),
+  );
+  c.save();
+  c.clipPath(Path()..addOval(ball));
+  // Iris y pupila (recortados al ojo, aunque miren muy a un lado).
+  final iris = p + look * r * 0.95;
+  final irisRect = Rect.fromCircle(center: iris, radius: r * 0.64);
+  c.drawOval(
+    irisRect,
+    Paint()
+      ..shader = const RadialGradient(
+        center: Alignment(0, 0.4),
+        colors: [Color(0xFF8A5A2E), Color(0xFF3A210E)],
+      ).createShader(irisRect),
+  );
+  c.drawCircle(iris, r * 0.36, Paint()..color = const Color(0xFF120804));
+  // Sombra del párpado de arriba.
+  final lid = Rect.fromLTWH(p.dx - r, p.dy - r, r * 2, r * 0.7);
+  c.drawRect(
+    lid,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0x473A2440), Color(0x003A2440)],
+      ).createShader(lid),
+  );
+  c.restore();
+  c.drawCircle(iris + Offset(r * 0.2, -r * 0.24), r * 0.21,
       Paint()..color = Colors.white);
+  c.drawCircle(iris + Offset(-r * 0.2, r * 0.22), r * 0.09,
+      Paint()..color = const Color(0xD9FFFFFF));
+  // Contorno, más grueso arriba (el párpado).
+  c.drawOval(ball, _stroke(_faceInk, r * 0.18));
+  c.drawArc(ball, pi * 1.08, pi * 0.84, false, _stroke(_faceInk, r * 0.32));
   c.restore();
 }
 
-/// Sonrisa de ancho [w] con el centro de las comisuras en [p].
+/// Boca abierta sonriente de ancho [w], con lengua. [color] es su contorno.
 void _smile(Canvas c, Offset p, double w, Color color, double stroke) {
-  c.drawPath(
-    Path()
-      ..moveTo(p.dx - w / 2, p.dy)
-      ..quadraticBezierTo(p.dx, p.dy + w * 0.6, p.dx + w / 2, p.dy),
-    _stroke(color, stroke),
+  final mouth = Path()
+    ..moveTo(p.dx - w / 2, p.dy)
+    ..quadraticBezierTo(p.dx, p.dy + w * 0.12, p.dx + w / 2, p.dy)
+    ..quadraticBezierTo(p.dx + w * 0.3, p.dy + w * 0.75, p.dx, p.dy + w * 0.72)
+    ..quadraticBezierTo(p.dx - w * 0.3, p.dy + w * 0.75, p.dx - w / 2, p.dy)
+    ..close();
+  c.drawPath(mouth, Paint()..color = const Color(0xFF5A1414));
+  c.save();
+  c.clipPath(mouth);
+  c.drawOval(
+    Rect.fromCenter(
+        center: Offset(p.dx, p.dy + w * 0.7), width: w * 0.62, height: w * 0.5),
+    Paint()..color = const Color(0xFFE86A7A),
+  );
+  c.restore();
+  c.drawPath(mouth, _stroke(color, stroke * 0.7));
+  // Comisuras.
+  for (final s in [-1.0, 1.0]) {
+    c.drawLine(
+        Offset(p.dx + s * w / 2, p.dy),
+        Offset(p.dx + s * (w / 2 + w * 0.1), p.dy - w * 0.08),
+        _stroke(color, stroke * 0.6));
+  }
+}
+
+/// Chapitas difuminadas.
+void _blush(Canvas c, Offset p, double r) {
+  final rect = Rect.fromCenter(center: p, width: r * 2.6, height: r * 1.7);
+  c.drawOval(
+    rect,
+    Paint()
+      ..shader = const RadialGradient(
+        colors: [Color(0x99FF6F91), Color(0x00FF6F91)],
+      ).createShader(rect),
   );
 }
 
-/// Chapitas.
-void _blush(Canvas c, Offset p, double r) =>
-    c.drawCircle(p, r, Paint()..color = const Color(0x73FF6F91));
+const _gloveInk = Color(0xFF2C2440);
 
 /// Guante blanco de caricatura en [p] (radio de la palma [r]), girado
-/// [angle]: puño hacia el brazo (+y local), pulgar y dos líneas de dedos.
+/// [angle]: puño hacia el brazo (+y local), pulgar y dos líneas de dedos,
+/// con sombra abajo.
 void _glove(Canvas c, Offset p, double r, double angle) {
-  final white = Paint()..color = Colors.white;
-  final line = _stroke(_faceInk, r * 0.2);
+  Paint fill(Rect rect) => Paint()
+    ..shader = const LinearGradient(
+      begin: Alignment.topRight,
+      end: Alignment.bottomLeft,
+      colors: [Colors.white, Color(0xFFD5D9E6)],
+    ).createShader(rect);
+  final line = _stroke(_gloveInk, r * 0.18);
   c.save();
   c.translate(p.dx, p.dy);
   c.rotate(angle);
-  final cuff = RRect.fromRectAndRadius(
-    Rect.fromCenter(
-        center: Offset(0, r * 1.05), width: r * 1.5, height: r * 0.7),
-    Radius.circular(r * 0.3),
-  );
-  c.drawRRect(cuff, white);
+  final cuffRect = Rect.fromCenter(
+      center: Offset(0, r * 1.05), width: r * 1.55, height: r * 0.72);
+  final cuff = RRect.fromRectAndRadius(cuffRect, Radius.circular(r * 0.32));
+  c.drawRRect(cuff, fill(cuffRect));
   c.drawRRect(cuff, line);
-  final thumb = Offset(r * 0.85, r * 0.15);
-  c.drawCircle(thumb, r * 0.42, white);
-  c.drawCircle(thumb, r * 0.42, line);
-  c.drawCircle(Offset.zero, r, white);
-  c.drawCircle(Offset.zero, r, line);
-  for (final dx in [-0.32, 0.1]) {
-    c.drawLine(Offset(dx * r, -r * 0.95), Offset(dx * r, -r * 0.3),
-        _stroke(_faceInk, r * 0.16));
+  c.drawLine(Offset(-r * 0.5, r * 1.05), Offset(r * 0.5, r * 1.05),
+      _stroke(const Color(0x332C2440), r * 0.12));
+  final thumbRect =
+      Rect.fromCircle(center: Offset(r * 0.85, r * 0.15), radius: r * 0.44);
+  c.drawOval(thumbRect, fill(thumbRect));
+  c.drawOval(thumbRect, line);
+  final palm = Rect.fromCircle(center: Offset.zero, radius: r);
+  c.drawOval(palm, fill(palm));
+  c.drawOval(palm, line);
+  for (final dx in [-0.32, 0.12]) {
+    c.drawLine(Offset(dx * r, -r * 0.92), Offset(dx * r, -r * 0.32),
+        _stroke(const Color(0x992C2440), r * 0.14));
   }
+  c.drawCircle(Offset(r * 0.3, -r * 0.35), r * 0.22,
+      Paint()..color = const Color(0xE6FFFFFF));
   c.restore();
 }
 
@@ -270,108 +424,313 @@ void _arm(
     angle += (side * a + swing * 0.6 - tilt - angle) * raise;
   }
   c.drawLine(from, glove + Offset(-sin(angle), cos(angle)) * (r * 1.3),
-      _stroke(_faceInk, 1.6));
+      _stroke(_faceInk, 1.9));
   _glove(c, glove, r, angle);
 }
 
-/// Chile rojo (la "bomba" del juego).
+// --- Accesorios -------------------------------------------------------------
+
+const _ponchoColors = [
+  Color(0xFFE4407B),
+  Color(0xFFF2C230),
+  Color(0xFF1FA7A0),
+  Color(0xFF3FA34D),
+  Color(0xFFF28C28),
+  Color(0xFF8E5CC9),
+];
+
+/// Poncho de rayas de colores con pliegues y flecos en la orilla de abajo,
+/// de [fringeFrom] a [fringeTo].
+void _wearPoncho(Canvas c, Path poncho, Offset fringeFrom, Offset fringeTo,
+    {List<(Offset, Offset)> folds = const []}) {
+  final r = poncho.getBounds();
+  c.save();
+  c.clipPath(poncho);
+  for (var k = 0; k * 2.4 < r.height + 2.4; k++) {
+    c.drawRect(Rect.fromLTWH(r.left - 2, r.top + k * 2.4, r.width + 4, 2.4),
+        Paint()..color = _ponchoColors[k % _ponchoColors.length]);
+  }
+  // Pliegues: luz en los hombros y sombra abajo.
+  c.drawRect(
+    r,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topRight,
+        end: Alignment.bottomLeft,
+        colors: [Color(0x33FFFFFF), Color(0x00FFFFFF), Color(0x40000000)],
+      ).createShader(r),
+  );
+  for (final (a, b) in folds) {
+    c.drawLine(a, b, _stroke(const Color(0x26000000), 1.2));
+  }
+  c.restore();
+  c.drawPath(poncho, _stroke(const Color(0xFF3A1A2A), 1));
+  final fringe = _stroke(const Color(0xFFFFF4E0), 1);
+  const n = 10;
+  for (var k = 0; k <= n; k++) {
+    final p = Offset.lerp(fringeFrom, fringeTo, k / n)!;
+    c.drawLine(p, p + const Offset(-0.3, 2.6), fringe);
+  }
+}
+
+/// Bigotazo caído estilo Zapata, con su centro de arriba en [at], a escala
+/// [scale] (1 = 28 de ancho) y girado [angle].
+void _mustache(Canvas c, Offset at, double scale, double angle) {
+  c.save();
+  c.translate(at.dx, at.dy);
+  c.rotate(angle);
+  c.scale(scale);
+  c.translate(-32, -27);
+  for (final m in [1.0, -1.0]) {
+    double x(double v) => 32 + m * (v - 32);
+    final half = Path()
+      ..moveTo(32, 26.5)
+      ..cubicTo(x(28), 24.5, x(22), 25, x(20.5), 29)
+      ..cubicTo(x(19.5), 32, x(20.5), 35, x(18), 38)
+      ..cubicTo(x(23), 36, x(25), 31.5, 32, 30.5)
+      ..close();
+    c.drawPath(
+      half,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF4A2E18), Color(0xFF140A04)],
+        ).createShader(half.getBounds()),
+    );
+    c.drawPath(
+        Path()
+          ..moveTo(x(30), 27.2)
+          ..cubicTo(x(26.5), 26.4, x(23), 27, x(22), 30),
+        _stroke(const Color(0x66FFE0C0), 0.7));
+  }
+  c.restore();
+}
+
+/// Sombrero de paja tejida con listón rojo bordado: el ala centrada en
+/// [brim], a escala [scale] (1 = ala de 52 de ancho). Con [shadowOn], el
+/// ala hace sombra sobre esa silueta.
+void _sombrero(Canvas c, Offset brim, double scale, {Path? shadowOn}) {
+  if (shadowOn != null) {
+    c.save();
+    c.clipPath(shadowOn);
+    c.drawOval(
+        Rect.fromCenter(
+            center: brim + Offset(-1 * scale, 4 * scale),
+            width: 34 * scale,
+            height: 7 * scale),
+        Paint()..color = const Color(0x55180802));
+    c.restore();
+  }
+  c.save();
+  c.translate(brim.dx, brim.dy);
+  c.scale(scale);
+  c.translate(-32, -22.5);
+  const edge = Color(0xFF7A4E10);
+  final weave = _stroke(const Color(0x2E6A3E08), 0.6);
+  void woven(Path shape) {
+    final r = shape.getBounds();
+    c.save();
+    c.clipPath(shape);
+    for (var x = r.left - r.height; x < r.right; x += 2.4) {
+      c.drawLine(Offset(x, r.bottom), Offset(x + r.height, r.top), weave);
+    }
+    c.restore();
+  }
+
+  final oval =
+      Rect.fromCenter(center: const Offset(32, 22.5), width: 52, height: 9);
+  c.drawOval(
+    oval,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFF8DC8C), Color(0xFFC88E30)],
+      ).createShader(oval),
+  );
+  woven(Path()..addOval(oval));
+  c.drawOval(oval, _stroke(edge, 1.1));
+  c.drawArc(oval.deflate(1), pi * 1.1, pi * 0.8, false,
+      _stroke(const Color(0x80FFF3C8), 0.8));
+  final crown = Path()
+    ..moveTo(23, 22)
+    ..cubicTo(22, 6, 42, 6, 41, 22)
+    ..close();
+  c.drawPath(
+    crown,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topRight,
+        end: Alignment.bottomLeft,
+        colors: [Color(0xFFFBE29A), Color(0xFFD9A443)],
+      ).createShader(crown.getBounds()),
+  );
+  woven(crown);
+  _volume(c, crown,
+      light: const Color(0x40FFFFFF), shadow: const Color(0x4D6A3E08));
+  c.drawPath(crown, _stroke(edge, 1.1));
+  const band = Rect.fromLTWH(23.2, 17.4, 17.6, 3.6);
+  c.drawRect(
+    band,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFE0454F), Color(0xFFA01F2A)],
+      ).createShader(band),
+  );
+  final stitch = Path()..moveTo(23.6, 19.2);
+  for (var k = 0; k < 8; k++) {
+    stitch.lineTo(24.6 + k * 2.1, k.isEven ? 18.1 : 20.3);
+  }
+  c.drawPath(stitch, _stroke(const Color(0xFFF2C230), 0.6));
+  c.drawCircle(
+      const Offset(36, 11.5), 1.2, Paint()..color = const Color(0x80FFFFFF));
+  c.restore();
+}
+
+/// Chile rojo (la "bomba" del juego): lustroso, con cáliz de hojitas y
+/// tallo curvo.
 class ChilePainter extends CharacterPainter {
   const ChilePainter(
       {this.outline = defaultOutline, super.face, super.look, super.motion});
 
   static const defaultOutline = Color(0xFF5A0E0E);
 
-  /// Como personaje ([face]): cara pícara (cejas de enojado y sonrisa con
-  /// dientes), poncho de colores y guantes.
+  /// Como personaje ([face]): cara pícara (cejas de enojado, sonrisa con
+  /// dientes y bigotazo) y guantes.
   final Color outline;
 
-  static const _poncho = [
-    Color(0xFFE4407B),
-    Color(0xFFF2C230),
-    Color(0xFF1FA7A0),
-    Color(0xFF3FA34D),
-    Color(0xFFF28C28),
-    Color(0xFF8E5CC9),
-  ];
+  static final _body = Path()
+    ..moveTo(38, 14)
+    ..cubicTo(52, 12, 56, 28, 48, 40)
+    ..cubicTo(40, 52, 24, 58, 8, 58)
+    ..cubicTo(20, 52, 28, 44, 32, 34)
+    ..cubicTo(35, 26, 32, 18, 38, 14)
+    ..close();
+
+  static final _cap = Path()
+    ..moveTo(30.5, 17)
+    ..quadraticBezierTo(32.5, 12, 37, 12.8)
+    ..quadraticBezierTo(39.5, 9.2, 43.5, 11)
+    ..quadraticBezierTo(47.5, 8.5, 50.5, 12)
+    ..quadraticBezierTo(53.5, 13.5, 52, 16.5)
+    ..quadraticBezierTo(46, 19.2, 40.5, 18.6)
+    ..quadraticBezierTo(35, 19.6, 30.5, 17)
+    ..close();
 
   @override
   void paintFood(Canvas c) {
-    final body = Path()
-      ..moveTo(38, 14)
-      ..cubicTo(52, 12, 56, 28, 48, 40)
-      ..cubicTo(40, 52, 24, 58, 8, 58)
-      ..cubicTo(20, 52, 28, 44, 32, 34)
-      ..cubicTo(35, 26, 32, 18, 38, 14)
-      ..close();
+    if (face) _groundShadow(c, const Offset(27, 57.2), 44, 5.5);
     c.drawPath(
-      body,
+      _body,
       Paint()
         ..shader = const LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
-          colors: [Color(0xFFE63B2E), Color(0xFFB3151B)],
+          colors: [Color(0xFFFF5E47), Color(0xFFD8221E), Color(0xFF94101A)],
+          stops: [0, 0.5, 1],
         ).createShader(const Rect.fromLTWH(8, 12, 48, 46)),
     );
-    c.drawPath(body, _stroke(outline, 2.5));
+    _volume(c, _body,
+        light: const Color(0x55FFC2A8),
+        shadow: const Color(0x8C55040C),
+        rim: const Color(0x80FF8C76));
+    // Arruguita junto al cáliz.
+    c.drawPath(
+        Path()
+          ..moveTo(49, 17.5)
+          ..quadraticBezierTo(51.5, 20, 51, 23.5),
+        _stroke(const Color(0x4D5A0408), 0.9));
+    c.drawPath(_body, _stroke(outline, 2.1));
+    // Brillo lustroso a lo largo del lado iluminado.
+    c.drawPath(
+      Path()
+        ..moveTo(46, 21)
+        ..cubicTo(49, 27, 47.5, 33.5, 42.5, 39),
+      _stroke(const Color(0xB3FFFFFF), 2.4),
+    );
+    c.drawPath(
+      Path()
+        ..moveTo(39.5, 43)
+        ..quadraticBezierTo(36.5, 46, 33, 48),
+      _stroke(const Color(0x59FFFFFF), 1.6),
+    );
+    c.drawCircle(const Offset(46.5, 18.5), 1.3,
+        Paint()..color = const Color(0xE6FFFFFF));
 
-    // Brillo
-    final shine = Path()
-      ..moveTo(45, 21)
-      ..cubicTo(48, 27, 46, 34, 41, 39);
-    c.drawPath(shine, _stroke(const Color(0x8CFFFFFF), 3));
-
-    // Cáliz y tallo
-    final cap = Path()
-      ..moveTo(32, 16)
-      ..cubicTo(35, 9, 46, 8, 50, 14)
-      ..cubicTo(46, 18, 38, 19, 32, 16)
-      ..close();
-    c.drawPath(cap, Paint()..color = const Color(0xFF3E8E2F));
-    c.drawPath(cap, _stroke(outline, 2));
+    // Cáliz de hojitas y tallo curvo.
+    c.drawPath(
+      _cap,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [Color(0xFF7CC64C), Color(0xFF2E7322)],
+        ).createShader(const Rect.fromLTWH(30, 8, 24, 12)),
+    );
+    _volume(c, _cap,
+        light: const Color(0x40FFFFFF), shadow: const Color(0x66123A0C));
+    c.drawPath(_cap, _stroke(const Color(0xFF1F4A16), 1.5));
     final stem = Path()
-      ..moveTo(42, 11)
-      ..cubicTo(42, 6, 46, 3, 53, 3);
-    c.drawPath(stem, _stroke(const Color(0xFF2F6E22), 3.5));
+      ..moveTo(42, 12)
+      ..cubicTo(41.5, 6.5, 46, 3, 53, 3.4);
+    c.drawPath(stem, _stroke(const Color(0xFF1F4A16), 4.4));
+    c.drawPath(stem, _stroke(const Color(0xFF4F9A34), 2.8));
+    c.drawPath(
+        Path()
+          ..moveTo(43.2, 9)
+          ..cubicTo(43.6, 6, 46.5, 4.2, 51, 4.1),
+        _stroke(const Color(0x80D6F5A8), 0.9));
 
     if (!face) return;
 
-    // Poncho de rayas de colores con flecos, sobre el cuerpo.
-    final poncho = Path()
-      ..moveTo(34, 35)
-      ..lineTo(51, 37)
-      ..lineTo(55, 49)
-      ..lineTo(26, 52)
-      ..close();
-    c.save();
-    c.clipPath(poncho);
-    for (var k = 0; k < 8; k++) {
-      c.drawRect(Rect.fromLTWH(20, 34 + k * 2.4, 40, 2.4),
-          Paint()..color = _poncho[k % _poncho.length]);
-    }
-    c.restore();
-    c.drawPath(poncho, _stroke(_faceInk, 1.1));
-    final fringe = _stroke(const Color(0xFFFFF4E0), 1);
-    for (var k = 0; k <= 10; k++) {
-      final f = k / 10;
-      final p = Offset.lerp(const Offset(26, 52), const Offset(55, 49), f)!;
-      c.drawLine(p, p + const Offset(0, 2.6), fringe);
-    }
-
     // Cara
     final gaze = _gaze(const Offset(-0.25, 0.2), look);
-    _eye(c, const Offset(38.5, 24), 3.4, look: gaze, blink: motion.blink);
-    _eye(c, const Offset(46.5, 26.5), 3.4, look: gaze, blink: motion.blink);
-    final brow = _stroke(_faceInk, 1.8);
-    c.drawLine(const Offset(34.5, 18.5), const Offset(41, 21), brow);
-    c.drawLine(const Offset(44.5, 22.5), const Offset(50.5, 22), brow);
+    _eye(c, const Offset(38.5, 24), 3.5, look: gaze, blink: motion.blink);
+    _eye(c, const Offset(46.5, 26.5), 3.5, look: gaze, blink: motion.blink);
+    // Cejas de pícaro, más gruesas al centro.
+    final brow = Paint()..color = _faceInk;
+    c.drawPath(
+        Path()
+          ..moveTo(34.2, 18.6)
+          ..quadraticBezierTo(38, 18.6, 41.4, 21.4)
+          ..lineTo(40.8, 22.4)
+          ..quadraticBezierTo(37.6, 20.4, 34, 19.8)
+          ..close(),
+        brow);
+    c.drawPath(
+        Path()
+          ..moveTo(44.3, 22.6)
+          ..quadraticBezierTo(47.5, 21, 50.8, 21.6)
+          ..lineTo(50.8, 22.8)
+          ..quadraticBezierTo(47.6, 22.6, 44.8, 23.8)
+          ..close(),
+        brow);
+    // Sonrisa con dientes.
+    // Bigotazo bajo los ojos y, debajo, la sonrisa con dientes; todo
+    // inclinado como la cara.
+    c.save();
+    c.translate(0.8, 3.6);
     final grin = Path()
-      ..moveTo(37, 29.5)
-      ..quadraticBezierTo(42, 36.5, 47.5, 31.5)
+      ..moveTo(37.6, 29.4)
+      ..quadraticBezierTo(42.4, 31.2, 47.2, 30.8)
+      ..quadraticBezierTo(43, 37, 37.6, 29.4)
       ..close();
-    c.drawPath(grin, Paint()..color = Colors.white);
-    c.drawPath(grin, _stroke(_faceInk, 1.3));
-    c.drawLine(const Offset(42.2, 30.6), const Offset(42, 33.4),
-        _stroke(_faceInk, 0.9));
+    c.drawPath(grin, Paint()..color = const Color(0xFF4A0A0E));
+    c.save();
+    c.clipPath(grin);
+    c.drawRect(
+        const Rect.fromLTWH(35, 28, 15, 3.2), Paint()..color = Colors.white);
+    c.drawOval(
+        Rect.fromCenter(
+            center: const Offset(42.4, 34.8), width: 5, height: 3.4),
+        Paint()..color = const Color(0xFFE86A7A));
+    c.restore();
+    c.drawPath(grin, _stroke(_faceInk, 1));
+    c.restore();
+    _mustache(c, const Offset(42.6, 29.6), 0.62, 0.24);
 
     // Guantes
     _arm(c, const Offset(31, 42), const Offset(22, 39), 3.4, -0.7, motion);
@@ -383,7 +742,8 @@ class ChilePainter extends CharacterPainter {
       oldDelegate.outline != outline || super.shouldRepaint(oldDelegate);
 }
 
-/// Frijol (valor 1), parado. Como personaje lleva sombrero, cara y guantes.
+/// Frijol (valor 1), parado, lustroso. Como personaje lleva poncho de
+/// rayas, cara y guantes.
 class BeanPainter extends CharacterPainter {
   const BeanPainter({super.face, super.look, super.motion});
 
@@ -398,30 +758,62 @@ class BeanPainter extends CharacterPainter {
     ..cubicTo(8, 44, 6, 39, 6, 32)
     ..close();
 
+  static Matrix4 _placed(Offset center, double k) => Matrix4.identity()
+    ..translateByDouble(center.dx, center.dy, 0, 1)
+    ..rotateZ(pi / 2)
+    ..scaleByDouble(k, k, 1, 1)
+    ..translateByDouble(-33, -31, 0, 1);
+
+  static Path _bodyPath(Offset center, double k) =>
+      _kidney.transform(_placed(center, k).storage);
+
   void _body(Canvas c, Offset center, double k, {required bool hilum}) {
-    c.save();
-    c.translate(center.dx, center.dy);
-    c.rotate(pi / 2);
-    c.scale(k);
-    c.translate(-33, -31);
+    final body = _bodyPath(center, k);
+    final b = body.getBounds();
     c.drawPath(
-      _kidney,
+      body,
       Paint()
         ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF9A4F2E), Color(0xFF55261A)],
-        ).createShader(const Rect.fromLTWH(6, 12, 56, 38)),
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [Color(0xFFBF7A47), Color(0xFF7E3C23), Color(0xFF4A1F12)],
+          stops: [0, 0.5, 1],
+        ).createShader(b),
     );
-    c.drawPath(_kidney, _stroke(const Color(0xFF331509), 2 / k));
-    c.drawOval(
-        Rect.fromCenter(center: const Offset(30, 21), width: 22, height: 6),
-        Paint()..color = const Color(0x55FFFFFF));
-    if (hilum) {
-      c.drawLine(const Offset(27, 41), const Offset(33, 39.5),
-          _stroke(const Color(0xE6FFF4E0), 3));
+    // Moteado suave del frijol bayo.
+    c.save();
+    c.clipPath(body);
+    final mottle = Paint()..color = const Color(0x1FFFE0B8);
+    for (final (fx, fy, w, h) in [
+      (0.3, 0.25, 0.22, 0.08),
+      (0.62, 0.5, 0.18, 0.07),
+      (0.4, 0.72, 0.24, 0.07),
+      (0.7, 0.2, 0.12, 0.05),
+    ]) {
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset(b.left + b.width * fx, b.top + b.height * fy),
+              width: b.width * w * 2,
+              height: b.height * h * 2),
+          mottle);
     }
     c.restore();
+    _volume(c, body,
+        light: const Color(0x4DFFD9B0),
+        shadow: const Color(0x99260C04),
+        rim: const Color(0x66E89A6A),
+        rimWidth: 1.4);
+    c.drawPath(body, _stroke(const Color(0xFF2B1006), 1.7));
+    // Brillo lustroso arriba a la derecha.
+    _sparkle(c, Offset(b.right - b.width * 0.3, b.top + b.height * 0.17),
+        b.width * 0.26, b.height * 0.07, -0.9,
+        alpha: 0.5);
+    if (hilum) {
+      final m = _placed(center, k);
+      final a = MatrixUtils.transformPoint(m, const Offset(27, 41));
+      final z = MatrixUtils.transformPoint(m, const Offset(33, 39.5));
+      c.drawLine(a, z, _stroke(const Color(0xE6FFF4E0), 2.6));
+    }
   }
 
   @override
@@ -430,7 +822,24 @@ class BeanPainter extends CharacterPainter {
       _body(c, const Offset(32, 32), 0.85, hilum: true);
       return;
     }
+    _groundShadow(c, const Offset(32, 58), 34, 6);
     _body(c, const Offset(32, 42), 0.72, hilum: false);
+    // Poncho de rayas sobre los hombros (los brazos salen de abajo).
+    _wearPoncho(
+      c,
+      Path()
+        ..moveTo(21, 46.5)
+        ..quadraticBezierTo(32, 49.5, 43.5, 45.5)
+        ..lineTo(48, 56.5)
+        ..quadraticBezierTo(32, 59.5, 16.5, 57)
+        ..close(),
+      const Offset(16.5, 57),
+      const Offset(48, 56.5),
+      folds: const [
+        (Offset(27, 48.5), Offset(24, 58)),
+        (Offset(37, 48.3), Offset(39, 58.5)),
+      ],
+    );
 
     // Guantes
     _arm(c, const Offset(20, 47), const Offset(11, 44), 3.4, -0.5, motion);
@@ -438,46 +847,27 @@ class BeanPainter extends CharacterPainter {
 
     // Cara
     final gaze = _gaze(const Offset(0.2, 0.15), look);
-    _eye(c, const Offset(27.5, 35), 3.6, look: gaze, blink: motion.blink);
-    _eye(c, const Offset(36.5, 35), 3.6, look: gaze, blink: motion.blink);
-    _blush(c, const Offset(23.5, 41), 2.2);
-    _blush(c, const Offset(40.5, 41), 2.2);
-    _smile(c, const Offset(32, 42), 7, const Color(0xFFFFE3C9), 1.9);
-
-    // Sombrero de paja con listón rojo.
-    const straw = Color(0xFFE6B54A);
-    final edge = _stroke(const Color(0xFF8A5A12), 1.2);
-    final brim =
-        Rect.fromCenter(center: const Offset(32, 22.5), width: 52, height: 9);
-    c.drawOval(brim, Paint()..color = straw);
-    c.drawOval(brim, edge);
-    final crown = Path()
-      ..moveTo(23, 22)
-      ..cubicTo(22, 6, 42, 6, 41, 22)
-      ..close();
-    c.drawPath(crown, Paint()..color = const Color(0xFFF0C764));
-    c.drawPath(crown, edge);
-    c.drawRect(const Rect.fromLTWH(23.2, 17.5, 17.6, 3.4),
-        Paint()..color = const Color(0xFFC62F3A));
-    for (var k = 0; k < 7; k++) {
-      final x = 13.0 + k * 6.3;
-      if (x > 21 && x < 43) continue; // bajo la copa
-      c.drawCircle(
-          Offset(x, 23),
-          1.1,
-          Paint()
-            ..color =
-                k.isEven ? const Color(0xFFC62F3A) : const Color(0xFF3FA34D));
-    }
+    _eye(c, const Offset(27.5, 34.5), 3.7, look: gaze, blink: motion.blink);
+    _eye(c, const Offset(36.5, 34.5), 3.7, look: gaze, blink: motion.blink);
+    _blush(c, const Offset(23.2, 41), 2.2);
+    _blush(c, const Offset(40.8, 41), 2.2);
+    _smile(c, const Offset(32, 41.5), 6.6, const Color(0xFF2B1006), 1.9);
   }
 }
 
-/// Elote (valor 2). Como personaje lleva chaquetilla de mariachi.
+/// Elote (valor 2): granos uno por uno con su brillo, en una mazorca
+/// redonda, y hojas con nervaduras. Como personaje lleva chaquetilla de
+/// mariachi.
 class CornPainter extends CharacterPainter {
   const CornPainter({super.face, super.look, super.motion});
 
+  /// La luz de arriba a la derecha, vista desde la mazorca girada.
+  static const _light = Alignment(0.13, -0.84);
+  static const _shadow = Alignment(-0.13, 0.84);
+
   @override
   void paintFood(Canvas c) {
+    if (face) _groundShadow(c, const Offset(19, 55.5), 30, 5.5);
     c.save();
     c.translate(32, 32);
     c.rotate(pi / 5);
@@ -486,24 +876,68 @@ class CornPainter extends CharacterPainter {
     final cob = RRect.fromRectAndRadius(
         Rect.fromCenter(center: const Offset(0, -4), width: 20, height: 46),
         const Radius.circular(10));
-    c.drawRRect(cob, Paint()..color = const Color(0xFFF4C430));
-    c.drawRRect(cob, _stroke(const Color(0xFF9A6A08), 2));
-
-    // Granos
-    final kernel = Paint()..color = const Color(0xFFDDA01B);
-    for (var row = 0; row < 7; row++) {
-      final y = -22.0 + row * 6;
-      final shift = row.isEven ? 0.0 : 2.5;
-      for (final x in const [-5.0, 0.0, 5.0]) {
+    c.drawRRect(cob, Paint()..color = const Color(0xFFE9A916));
+    // Granos: en columnas que se angostan hacia las orillas (se ve redonda).
+    c.save();
+    c.clipRRect(cob);
+    for (var row = 0; row < 9; row++) {
+      final y = -25.0 + row * 5.1;
+      final shift = row.isEven ? 0.0 : 1.2;
+      for (final x in const [-6.9, -2.3, 2.3, 6.9]) {
         final px = x + shift;
-        if (px.abs() > 6) continue;
-        c.drawCircle(Offset(px, y), 2.1, kernel);
+        final squeeze = 1 - (px.abs() / 10).clamp(0.0, 1.0) * 0.45;
+        final k = Rect.fromCenter(
+            center: Offset(px, y), width: 4.3 * squeeze, height: 4.5);
+        c.drawRRect(
+          RRect.fromRectAndRadius(k, const Radius.circular(1.7)),
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.topRight,
+              end: Alignment.bottomLeft,
+              colors: [Color(0xFFFFEE9E), Color(0xFFF2B21C)],
+            ).createShader(k),
+        );
+        c.drawCircle(k.topRight + Offset(-k.width * 0.32, k.height * 0.28),
+            0.7 * squeeze, Paint()..color = const Color(0xB3FFFFFF));
       }
     }
+    // Redondez: orillas oscuras y una franja de luz.
+    c.drawRect(
+      cob.outerRect,
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [
+            Color(0x66804A00),
+            Color(0x00804A00),
+            Color(0x33FFFFFF),
+            Color(0x00FFFFFF),
+            Color(0x59804A00),
+          ],
+          stops: [0, 0.35, 0.6, 0.75, 1],
+        ).createShader(cob.outerRect),
+    );
+    c.restore();
+    _volume(c, Path()..addRRect(cob),
+        light: const Color(0x33FFFFFF),
+        shadow: const Color(0x4D6A3A00),
+        lightAt: _light,
+        shadowAt: _shadow);
+    c.drawRRect(cob, _stroke(const Color(0xFF8A5A06), 1.6));
 
-    // Hojas
-    const leaf = Color(0xFF5FA83A);
-    final edge = _stroke(const Color(0xFF2F6E22), 1.6);
+    // Pelos del elote, arriba.
+    for (final (dx, bend, color) in [
+      (-2.0, -5.0, const Color(0xFFC8902A)),
+      (0.0, 1.0, const Color(0xFFE8C060)),
+      (2.0, 5.0, const Color(0xFFB07A22)),
+    ]) {
+      c.drawPath(
+          Path()
+            ..moveTo(dx, -26)
+            ..quadraticBezierTo(dx + bend * 0.4, -31, dx + bend, -33),
+          _stroke(color, 1));
+    }
+
+    // Hojas con nervaduras.
     final left = Path()
       ..moveTo(0, 28)
       ..quadraticBezierTo(-18, 22, -13, 0)
@@ -514,9 +948,31 @@ class CornPainter extends CharacterPainter {
       ..quadraticBezierTo(18, 22, 13, 0)
       ..quadraticBezierTo(6, 14, 0, 18)
       ..close();
-    for (final p in [left, right]) {
-      c.drawPath(p, Paint()..color = leaf);
-      c.drawPath(p, edge);
+    for (final (p, s) in [(left, -1.0), (right, 1.0)]) {
+      c.drawPath(
+        p,
+        Paint()
+          ..shader = LinearGradient(
+            begin: s < 0 ? Alignment.topLeft : Alignment.topRight,
+            end: s < 0 ? Alignment.bottomRight : Alignment.bottomLeft,
+            colors: const [Color(0xFF8FD15A), Color(0xFF3B7A26)],
+          ).createShader(p.getBounds()),
+      );
+      _volume(c, p,
+          light: const Color(0x33FFFFFF),
+          shadow: const Color(0x591A4A10),
+          lightAt: _light,
+          shadowAt: _shadow);
+      final vein = _stroke(const Color(0x99C6EC94), 0.6);
+      for (final t in [0.35, 0.65]) {
+        c.drawPath(
+            Path()
+              ..moveTo(s * 1.5, 26)
+              ..quadraticBezierTo(
+                  s * (13 * t + 2), 18, s * (11 * t + 1), 3 + 6 * t),
+            vein);
+      }
+      c.drawPath(p, _stroke(const Color(0xFF24521A), 1.3));
     }
 
     if (face) {
@@ -529,52 +985,79 @@ class CornPainter extends CharacterPainter {
         ..lineTo(13, 15)
         ..quadraticBezierTo(0, 19, -13, 15)
         ..close();
-      c.drawPath(jacket, Paint()..color = const Color(0xFF1E1E26));
-      c.drawPath(jacket, _stroke(gold, 0.9));
       c.drawPath(
-        Path()
-          ..moveTo(-4, -1)
-          ..lineTo(4, -1)
-          ..lineTo(0, 9)
-          ..close(),
-        Paint()..color = Colors.white,
+        jacket,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topRight,
+            end: Alignment.bottomLeft,
+            colors: [Color(0xFF3A3A4C), Color(0xFF14141C)],
+          ).createShader(jacket.getBounds()),
       );
-      final dot = Paint()..color = gold;
+      _volume(c, jacket,
+          light: const Color(0x26FFFFFF),
+          shadow: const Color(0x40000000),
+          rim: const Color(0x4D8A8AB0),
+          lightAt: _light,
+          shadowAt: _shadow);
+      c.drawPath(jacket, _stroke(gold, 0.9));
+      final shirt = Path()
+        ..moveTo(-4, -1)
+        ..lineTo(4, -1)
+        ..lineTo(0, 9)
+        ..close();
+      c.drawPath(
+        shirt,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Colors.white, Color(0xFFD9DCE8)],
+          ).createShader(shirt.getBounds()),
+      );
       for (final y in [3.0, 7.0, 11.0]) {
-        c.drawCircle(Offset(-6.5, y), 1.1, dot);
-        c.drawCircle(Offset(6.5, y), 1.1, dot);
+        for (final x in [-6.5, 6.5]) {
+          c.drawCircle(
+              Offset(x, y), 1.15, Paint()..color = const Color(0xFFB8902A));
+          c.drawCircle(Offset(x + 0.3, y - 0.3), 0.6, Paint()..color = gold);
+        }
       }
-      final curl = _stroke(gold, 0.9);
+      final curl = _stroke(gold, 0.8);
       for (final dx in [-9.0, 9.0]) {
         c.drawArc(Rect.fromCenter(center: Offset(dx, 3), width: 4, height: 4),
             0, pi * 1.5, false, curl);
+        c.drawArc(Rect.fromCenter(center: Offset(dx, 9), width: 3, height: 3),
+            pi, pi * 1.5, false, curl);
       }
-      const red = Color(0xFFC62F3A);
-      c.drawPath(
-          Path()
-            ..moveTo(0, -0.5)
-            ..lineTo(-5, -3)
-            ..lineTo(-5, 2)
-            ..close(),
-          Paint()..color = red);
-      c.drawPath(
-          Path()
-            ..moveTo(0, -0.5)
-            ..lineTo(5, -3)
-            ..lineTo(5, 2)
-            ..close(),
-          Paint()..color = red);
-      c.drawCircle(const Offset(0, -0.5), 1.3, Paint()..color = red);
+      for (final s in [-1.0, 1.0]) {
+        final wing = Path()
+          ..moveTo(0, -0.5)
+          ..lineTo(s * 5.2, -3.2)
+          ..quadraticBezierTo(s * 6, -0.5, s * 5.2, 2.2)
+          ..close();
+        c.drawPath(
+          wing,
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFFE5474F), Color(0xFF9A1C26)],
+            ).createShader(wing.getBounds()),
+        );
+        c.drawPath(wing, _stroke(const Color(0xFF5A0E14), 0.5));
+      }
+      c.drawCircle(
+          const Offset(0, -0.5), 1.4, Paint()..color = const Color(0xFFB8262F));
 
       // Cara (se inclina con la mazorca).
       // La mazorca está girada: la mirada se gira al revés para que apunte
       // bien en pantalla.
       final gaze = _gaze(const Offset(0.2, 0.15), _rotate(look, -pi / 5));
-      _eye(c, const Offset(-4.6, -13), 3.7, look: gaze, blink: motion.blink);
-      _eye(c, const Offset(4.6, -13), 3.7, look: gaze, blink: motion.blink);
-      _blush(c, const Offset(-7.2, -7.5), 2);
-      _blush(c, const Offset(7.2, -7.5), 2);
-      _smile(c, const Offset(0, -7.5), 6.5, const Color(0xFF7A4A08), 1.8);
+      _eye(c, const Offset(-4.6, -13), 3.8, look: gaze, blink: motion.blink);
+      _eye(c, const Offset(4.6, -13), 3.8, look: gaze, blink: motion.blink);
+      _blush(c, const Offset(-7.4, -7.5), 2);
+      _blush(c, const Offset(7.4, -7.5), 2);
+      _smile(c, const Offset(0, -7.8), 6.2, const Color(0xFF6A3A06), 1.8);
 
       // Guantes a los lados de la chaquetilla.
       _arm(c, const Offset(-12, 3), const Offset(-17, -4), 3.4, -0.4, motion,
@@ -586,13 +1069,36 @@ class CornPainter extends CharacterPainter {
   }
 }
 
-/// Medio aguacate (valor 3). Como personaje lleva bigote estilo Zapata y
-/// guantes.
+/// Medio aguacate (valor 3): cáscara rugosa, pulpa de amarillo a verde y
+/// hueso lustroso. Como personaje lleva sombrero de paja y guantes.
 class AvocadoPainter extends CharacterPainter {
   const AvocadoPainter({super.face, super.look, super.motion});
 
+  static final _outer = Path()
+    ..moveTo(32, 5)
+    ..cubicTo(42, 5, 44, 18, 48, 28)
+    ..cubicTo(57, 44, 49, 60, 32, 60)
+    ..cubicTo(15, 60, 7, 44, 16, 28)
+    ..cubicTo(20, 18, 22, 5, 32, 5)
+    ..close();
+
+  /// La silueta del personaje (encogida para dejar lugar a los guantes).
+  static final _scaledOuter = _outer.transform((Matrix4.identity()
+        ..translateByDouble(32, 34, 0, 1)
+        ..scaleByDouble(0.8, 0.8, 1, 1)
+        ..translateByDouble(-32, -34, 0, 1))
+      .storage);
+
+  /// La pulpa: la misma silueta, más chica.
+  static final _flesh = _outer.transform((Matrix4.identity()
+        ..translateByDouble(32, 36, 0, 1)
+        ..scaleByDouble(0.8, 0.8, 1, 1)
+        ..translateByDouble(-32, -36, 0, 1))
+      .storage);
+
   @override
   void paintFood(Canvas c) {
+    if (face) _groundShadow(c, const Offset(32, 55), 36, 6);
     // Como personaje se encoge un poco para dejar lugar a los guantes.
     if (face) {
       c.save();
@@ -600,62 +1106,89 @@ class AvocadoPainter extends CharacterPainter {
       c.scale(0.8);
       c.translate(-32, -34);
     }
-    final outer = Path()
-      ..moveTo(32, 5)
-      ..cubicTo(42, 5, 44, 18, 48, 28)
-      ..cubicTo(57, 44, 49, 60, 32, 60)
-      ..cubicTo(15, 60, 7, 44, 16, 28)
-      ..cubicTo(20, 18, 22, 5, 32, 5)
-      ..close();
-    c.drawPath(outer, Paint()..color = const Color(0xFF2F5D1E));
-    c.drawPath(outer, _stroke(const Color(0xFF1C3A12), 2));
-
-    // Pulpa
-    c.save();
-    c.translate(32, 36);
-    c.scale(0.8);
-    c.translate(-32, -36);
+    // Cáscara
     c.drawPath(
-      outer,
+      _outer,
       Paint()
-        ..shader = const RadialGradient(
-          center: Alignment(0, 0.25),
-          radius: 0.7,
-          colors: [Color(0xFFE6EFA0), Color(0xFFB9D26A)],
+        ..shader = const LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [Color(0xFF4F8F2F), Color(0xFF2C5A1A), Color(0xFF16360C)],
+          stops: [0, 0.5, 1],
         ).createShader(const Rect.fromLTWH(7, 5, 50, 55)),
     );
+    c.save();
+    c.clipPath(_outer);
+    final pebble = Paint()..color = const Color(0x26C8F08A);
+    for (var k = 0; k < 46; k++) {
+      final x = 8 + (k * 37 % 48).toDouble();
+      final y = 6 + (k * 53 % 54).toDouble();
+      c.drawCircle(Offset(x, y), 0.6 + (k % 3) * 0.25, pebble);
+    }
     c.restore();
+    _volume(c, _outer,
+        light: const Color(0x4DD8FFA0),
+        shadow: const Color(0x80081A04),
+        rim: const Color(0x667FB54C));
+    c.drawPath(_outer, _stroke(const Color(0xFF10260A), 1.8));
 
-    // Hueso
-    c.drawCircle(
-        const Offset(32, 40), 9.5, Paint()..color = const Color(0xFF8B5A2B));
-    c.drawCircle(
-        const Offset(32, 40), 9.5, _stroke(const Color(0xFF5A3418), 1.5));
-    c.drawCircle(
-        const Offset(29, 37), 3, Paint()..color = const Color(0x66FFFFFF));
+    // Pulpa: amarilla junto al hueso y verde hacia la cáscara.
+    c.drawPath(
+      _flesh,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(0, 0.2),
+          radius: 0.75,
+          colors: [Color(0xFFFAF4B8), Color(0xFFE2EC8C), Color(0xFFA9CF58)],
+          stops: [0, 0.55, 1],
+        ).createShader(const Rect.fromLTWH(11, 9, 42, 44)),
+    );
+    c.save();
+    c.clipPath(_flesh);
+    c.drawPath(_flesh, _stroke(const Color(0x8C7FB040), 3.2));
+    c.restore();
+    _volume(c, _flesh,
+        light: const Color(0x33FFFFFF), shadow: const Color(0x1F2A4A0A));
+    c.drawPath(_flesh, _stroke(const Color(0xFF6E9A34), 0.8));
+
+    // Hueso con su sombra sobre la pulpa.
+    final pitShadow =
+        Rect.fromCenter(center: const Offset(31, 42.6), width: 21, height: 20);
+    c.drawOval(
+        pitShadow,
+        Paint()
+          ..shader = const RadialGradient(
+            colors: [Color(0x40394A0A), Color(0x00394A0A)],
+          ).createShader(pitShadow));
+    final pit = Rect.fromCircle(center: const Offset(32, 40), radius: 9.5);
+    c.drawOval(
+      pit,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(0.35, -0.4),
+          radius: 0.95,
+          colors: [Color(0xFFC98A58), Color(0xFF8B5A2B), Color(0xFF4E2C12)],
+          stops: [0, 0.5, 1],
+        ).createShader(pit),
+    );
+    c.drawOval(pit, _stroke(const Color(0xFF41230E), 1.2));
+    c.drawArc(pit.deflate(1.2), pi * 0.55, pi * 0.8, false,
+        _stroke(const Color(0x40FFD2A8), 1));
+    _sparkle(c, const Offset(35, 35.5), 5.4, 3, -0.6, alpha: 0.5);
 
     if (!face) return;
 
-    // Cara en la pulpa, arriba del hueso, con bigotazo caído.
+    // Cara en la pulpa, arriba del hueso.
     final gaze = _gaze(const Offset(0.2, 0.15), look);
-    _eye(c, const Offset(26.5, 21.5), 3.9, look: gaze, blink: motion.blink);
-    _eye(c, const Offset(37.5, 21.5), 3.9, look: gaze, blink: motion.blink);
-    _blush(c, const Offset(21.5, 27), 2.2);
-    _blush(c, const Offset(42.5, 27), 2.2);
-    const stache = Color(0xFF2A1A0E);
-    for (final m in [1.0, -1.0]) {
-      double x(double v) => 32 + m * (v - 32);
-      final half = Path()
-        ..moveTo(32, 26.5)
-        ..cubicTo(x(28), 24.5, x(22), 25, x(20.5), 29)
-        ..cubicTo(x(19.5), 32, x(20.5), 35, x(18), 38)
-        ..cubicTo(x(23), 36, x(25), 31.5, 32, 30.5)
-        ..close();
-      c.drawPath(half, Paint()..color = stache);
-    }
-    c.drawLine(const Offset(27, 27.5), const Offset(23, 29),
-        _stroke(const Color(0x55FFFFFF), 0.9));
+    _eye(c, const Offset(26.5, 22.5), 4, look: gaze, blink: motion.blink);
+    _eye(c, const Offset(37.5, 22.5), 4, look: gaze, blink: motion.blink);
+    _blush(c, const Offset(21.2, 28), 2.3);
+    _blush(c, const Offset(42.8, 28), 2.3);
+    _smile(c, const Offset(32, 27.6), 7.2, const Color(0xFF3E5A14), 2);
     c.restore();
+
+    // Sombrero de paja sobre la punta (fuera de la escala del cuerpo).
+    _sombrero(c, const Offset(32, 13.2), 0.8, shadowOn: _scaledOuter);
 
     // Guantes (fuera de la escala del cuerpo).
     _arm(c, const Offset(14, 40), const Offset(8, 34), 3.4, -0.5, motion);

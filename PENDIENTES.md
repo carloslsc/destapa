@@ -9,8 +9,8 @@ Destapa ya no usa nada de Pokémon, pero estos 6 puntos todavía lo hacen recono
 - [x] 1\. Pistas de filas y columnas: colores y forma propios
 - [x] 2\. Sistema de notas: otra forma de marcar casillas
 - [x] 3\. Tablero y estética: un tema visual propio
-- [ ] 4\. Tablas de dificultad: reemplazarlas por un generador propio
-- [ ] 5\. Retirarse y reglas de nivel: una progresión propia (el botón de retirarse ya se quitó)
+- [x] 4\. Tablas de dificultad: reemplazarlas por un generador propio
+- [x] 5\. Retirarse y reglas de nivel: una progresión propia (corazones y puntajes)
 - [ ] 6\. Giro propio: al menos una mecánica que el original no tiene
 
 ## 1. Pistas de filas y columnas
@@ -71,9 +71,30 @@ Hoy la constante LEVELS del código tiene, para cada uno de los 8 niveles, cuán
 | C. Tamaños de tablero variables | La dificultad crece con el tamaño: 4×4, 5×5, 6×6 y 7×7 | Diferencia visible desde la primera partida | La interfaz debe adaptarse a cada tamaño en móvil |
 | D. Campaña de niveles diseñados | Un paquete de niveles fijos hechos por ti, con calificación de 1 a 3 estrellas | Contenido propio y sensación de juego de puzzles | Diseñar muchos niveles toma tiempo; conviene un editor |
 
-**Estado: pospuesto.** La opción que más gusta es **C (tamaños de tablero variables)**. Se puede combinar con A + B: la fórmula da los chiles y premios para cada tamaño y el solucionador descarta los tableros de pura suerte. Notas para retomarlo:
-- Mientras tanto, `kLevels` sigue con los valores del original: **hay que reemplazarlo antes de publicar**.
-- C implica quitar el 5 fijo de `game_logic.dart` (`rowIdx`, `colIdx`, listas de 25) y de la cuadrícula de `game_screen.dart`. En 7×7, cada olla queda más chica en móvil; hay que revisar que las pistas y los chips de notas se lean.
+**Estado: hecho (Dec 13, 2026)** con C + A + B. `kLevels` ya no existe.
+- **C, tamaños:** 20 niveles; 4×4 del 1 al 5, 5×5 del 6 al 10, 6×6 del 11 al 15 y 7×7 del 16 al 20.
+- **A, tabla por nivel** (`lib/difficulty.dart`, Dec 13, 2026): cada dificultad tiene una tabla de chiles y premios para los 20 niveles.
+  - En cada tamaño de tablero, cada nivel trae más chiles, más premios o ambos que el anterior. Así se nota el cambio del nivel 1 al 2.
+  - Al empezar un tamaño nuevo el riesgo baja un poco: es un respiro.
+- **Regla de todos los tableros:** al menos un elote o aguacate queda en una olla cuya fila y columna tienen chiles. Ningún tablero se resuelve abriendo solo las líneas sin chiles.
+- **B, revisor:**
+  - Un jugador automático cuidadoso juega cada tablero solo con las pistas: destapa lo seguro y adivina lo menos arriesgado.
+  - Mide el riesgo: los chiles que espera destapar.
+  - Se reparten 7 tableros al azar y se usa el tercero de menor riesgo. Se descartan los que más dependen de la suerte.
+- **Los tableros siguen siendo al azar.** Las sumas y los chiles de las pistas se calculan del tablero repartido, así que siempre cuadran.
+- **Cuatro dificultades:**
+
+| Dificultad | Corazones al empezar | +1 corazón cada | Chiles en una partida* | Terminan los 20* |
+| --- | --- | --- | --- | --- |
+| Aprendiz del barrio | 2 | 3 niveles | 4.7 | 97 % |
+| Taquero de esquina | 1 | 3 niveles | 5.9 | 76 % |
+| Cocinero de fonda | 1 | 4 niveles | 7.5 | 19 % |
+| Maestro del sazón | 0 | 4 niveles | 8.5 | 4 % |
+
+\* Del jugador automático, con 2000 partidas simuladas por dificultad. Una persona se equivoca más, así que es el techo de cada dificultad.
+- Página con gráficas y tabla editable: https://claude.ai/artifact/FX6Y8ke7YYKYFV739oRAxV
+- Para volver a medir después de cambiar la tabla: `dart run tool/calibrate.dart`.
+- **Pendiente:** balancear jugando de verdad. Si se siente muy duro o muy fácil, se ajustan los números de `Difficulty` y se vuelve a correr la calibración.
 
 ## 5. Retirarse y reglas de nivel
 
@@ -86,11 +107,12 @@ Hoy el juego copia dos reglas del original: el botón para retirarse con las mon
 | C. Cofre de seguridad | Una vez por ronda puedes guardar la mitad de lo acumulado y seguir arriesgando el resto | Decisión nueva e interesante en cada ronda | Puede leerse como apuesta; conviene presentarlo como puzzle y no como casino |
 | D. Puntuación sin niveles | Sin niveles: cada ronda da puntos por eficiencia (tiempo, notas usadas, casillas volteadas) | Muy distinto al original y bueno para tablas de clasificación | Se pierde la sensación de avanzar por niveles |
 
-**Estado: pospuesto.** Todas las opciones gustan. Ideas para decidir:
-- Se pueden combinar. Por ejemplo, B (racha) como progresión principal y C (cofre) en lugar del botón de retirarse. Con el tema de cocina, el cofre podría ser "guardar en la alacena", para que no suene a apuesta.
-- A (vidas) o D (puntuación) encajan bien como **modos de juego** aparte, y pueden servir para el punto 6.
-- Depende del punto 4: con tamaños de tablero variables, la regla "bajar si destapaste menos ollas que tu nivel" cambia de todos modos.
-- El botón "Retirarse con el sazón" ya se quitó (Dec 12, 2026). Sigue la regla de bajar de nivel (`dropTo` en `game_logic.dart`): **hay que cambiarla antes de publicar**.
+**Estado: hecho (Dec 13, 2026)** con una variante de A (vidas):
+- **Corazones:** cada corazón aguanta un chile y se sigue en el mismo tablero. Sin corazones, un chile termina la partida. Se ganan corazones al avanzar (máximo 5).
+- Ya no existe la regla de bajar de nivel (`dropTo`) ni el botón de retirarse.
+- **Tabla de mejores puntajes:** local, en el dispositivo; los 10 mejores de cada dificultad, con el sazón total de cada partida terminada.
+- La partida se guarda con su tablero: salir y volver no cambia el tablero.
+- B (racha), C (cofre) y D (puntuación por eficiencia) quedan como ideas para el punto 6.
 
 ## 6. Giro propio
 
@@ -103,6 +125,22 @@ Hoy Destapa solo tiene lo que ya tenía el original. Agregar al menos una mecán
 | C. Casillas especiales | Casillas raras: un x4, una que revela su fila y una bomba que se puede desactivar | Cambia las deducciones y vuelve cada tablero menos predecible | Las pistas de suma deben contar estas casillas sin confundir |
 | D. Contrarreloj o duelo | Modo de tiempo límite o duelo entre dos jugadores con el mismo tablero | Modo competitivo atractivo para compartir | El duelo en línea es el más caro de construir |
 
-**Estado: pospuesto.** Ideas con el tema de cocina para cuando se retome:
+**Avance (Dec 13, 2026): tipos de juego.** Además del clásico ya existen 4 tipos, en `lib/modes.dart`. Cada tipo guarda su propia partida y sus puntajes por dificultad.
+- **Contrarreloj:**
+  - Cada nivel tiene un tiempo calculado con el revisor (ollas que destapa, premios por deducir y riesgo + 0.2 de dificultad artificial), según la dificultad: Aprendiz ×1.4, Taquero ×1.2, Cocinero ×1.05 y Maestro ×0.9.
+  - Va de unos 20 a 90 segundos.
+  - Completar una línea da +3 s. Lo que sobra vale sazón: segundos × nivel.
+  - Si se acaba el tiempo, cuesta un corazón y da la mitad del tiempo otra vez.
+- **La comanda:** cada nivel pide elotes y aguacates, del 50 % al 90 % de los que hay en cada tamaño de tablero. Se gana al completar el pedido.
+- **Tapas contadas:**
+  - Tapas por tablero = premios + la mitad de las demás ollas que abre el revisor + unas de sobra (Aprendiz 4, Taquero 3, Cocinero 2, Maestro 1).
+  - Las que sobran valen sazón: tapas × nivel × 2.
+  - Si se acaban, cuesta un corazón y dan 3 más.
+- **Fiesta sin fin:** después del nivel 20 sigue en 7×7, con un chile más por nivel y un premio más cada 3 niveles, hasta dejar 8 frijoles.
+- **Pendiente:**
+  - Balancear jugando el tiempo del contrarreloj y las tapas.
+  - Reto diario y duelo siguen como ideas.
+
+**Estado anterior: pospuesto.** Ideas con el tema de cocina para cuando se retome:
 - C, ollas especiales: mole (×4), salero que revela su fila y un chile que se apaga con agua. No necesita backend.
 - Las opciones del punto 5 que no se usen como progresión (vidas, puntuación por eficiencia) pueden servir aquí como modos de juego.

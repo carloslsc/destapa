@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import 'audio.dart';
+import 'game_logic.dart';
+import 'scores.dart';
 import 'game_screen.dart';
 import 'menus.dart';
 import 'palette.dart';
@@ -26,10 +28,14 @@ class _MainMenuState extends State<MainMenu>
   final audio = GameAudio.shared;
 
   bool _loaded = false;
-  GameBackdrop _backdrop = GameBackdrop.papelPicado;
-  int _level = 1;
-  int _total = 0;
+  GameBackdrop _backdrop = GameBackdrop.agave;
+  Difficulty _difficulty = Difficulty.taquero;
+  GameMode _mode = GameMode.clasico;
+
   bool _tutorialDone = false;
+
+  /// Última partida jugada, si sigue en curso (para "Continuar").
+  ({GameMode m, Difficulty d, int level, int hearts})? _last;
 
   /// Los personajes bailan por turnos, uno cada 2 s.
   late final AnimationController _dance =
@@ -61,16 +67,44 @@ class _MainMenuState extends State<MainMenu>
   Future<void> _load() async {
     final p = await Prefs.get();
     await Prefs.loadAudio(audio);
+    final d = Difficulty.fromName(p?.getString(Prefs.difficulty));
+    final lastName = p?.getString(Prefs.lastPlayed);
+    final last = lastName == null ? null : Difficulty.fromName(lastName);
+    final lastMode = GameMode.fromName(p?.getString(Prefs.lastMode));
+    final run = last == null ? null : await Runs.summary(lastMode, last);
     if (!mounted) return;
     setState(() {
       _loaded = true;
       _backdrop = GameBackdropInfo.fromName(p?.getString(Prefs.backdrop));
-      _level = (p?.getInt(Prefs.level) ?? 1).clamp(1, 8).toInt();
-      _total = p?.getInt(Prefs.total) ?? 0;
+      _difficulty = d;
+      _mode = GameMode.fromName(p?.getString(Prefs.mode));
+      _last = last == null || run == null
+          ? null
+          : (m: lastMode, d: last, level: run.level, hearts: run.hearts);
       _tutorialDone = p?.getBool(Prefs.tutorialDone) ?? false;
     });
     // La música empieza al abrir el juego, sin esperar un toque.
     audio.ensureMusic();
+  }
+
+  /// Regresa a la última partida, con su tipo, dificultad y tablero.
+  Future<void> _continue(GameMode m, Difficulty d) async {
+    await Prefs.save(Prefs.difficulty, d.name);
+    await Prefs.save(Prefs.mode, m.name);
+    if (!mounted) return;
+    setState(() {
+      _difficulty = d;
+      _mode = m;
+    });
+    await _play();
+  }
+
+  /// Partida rápida: primero se elige la dificultad.
+  Future<void> _quickPlay() async {
+    final d = await showPlayPanel(context, _difficulty, _mode);
+    if (d == null || !mounted) return;
+    setState(() => _difficulty = d);
+    await _play();
   }
 
   /// Entra al juego; con [tutorial], empieza por el tutorial.
@@ -126,8 +160,9 @@ class _MainMenuState extends State<MainMenu>
   }
 
   Widget _content(BuildContext context) {
+    final last = _tutorialDone ? _last : null;
     final play = _tutorialDone
-        ? 'Nivel $_level · Sazón total $_total'
+        ? '${_mode.title} · elige la dificultad'
         : 'Empieza con un tutorial corto';
     return Stack(
       children: [
@@ -143,28 +178,56 @@ class _MainMenuState extends State<MainMenu>
                   const SizedBox(height: 10),
                   _Characters(dance: _dance),
                   const SizedBox(height: 26),
+                  if (last != null) ...[
+                    ChunkyButton(
+                      label: 'Continuar',
+                      subtitle: '${last.m.title} · ${last.d.short} · '
+                          'Nivel ${last.level}',
+                      icon: Icons.play_arrow_rounded,
+                      size: ChunkySize.big,
+                      onPressed: () => _continue(last.m, last.d),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   ChunkyButton(
                     label: 'Partida rápida',
                     subtitle: play,
                     icon: Icons.play_arrow_rounded,
-                    size: ChunkySize.big,
-                    onPressed: _play,
+                    colors: last != null
+                        ? ButtonColors.turquoise
+                        : ButtonColors.green,
+                    size: last != null ? ChunkySize.medium : ChunkySize.big,
+                    onPressed: _quickPlay,
                   ),
                   const SizedBox(height: 16),
                   ChunkyButton(
                     label: 'Tipos de juego',
-                    icon: Icons.extension_rounded,
+                    subtitle: _mode.title,
+                    icon: modeIcon(_mode),
                     colors: ButtonColors.orange,
-                    badge: 'Pronto',
-                    onPressed: () => _open(showModesPanel),
+                    onPressed: () async {
+                      final m = await showModesPanel(context, _mode);
+                      if (m != null && mounted) setState(() => _mode = m);
+                    },
                   ),
                   const SizedBox(height: 14),
                   ChunkyButton(
                     label: 'Dificultad',
+                    subtitle: _difficulty.title,
                     icon: Icons.local_fire_department_rounded,
                     colors: ButtonColors.pink,
-                    badge: 'Pronto',
-                    onPressed: () => _open(showDifficultyPanel),
+                    onPressed: () async {
+                      final d = await showDifficultyPanel(context, _difficulty);
+                      if (d != null && mounted) _load();
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  ChunkyButton(
+                    label: 'Puntajes',
+                    icon: Icons.emoji_events_rounded,
+                    colors: ButtonColors.orange,
+                    onPressed: () => showScoresPanel(context,
+                        initial: _difficulty, initialMode: _mode),
                   ),
                   const SizedBox(height: 14),
                   ChunkyButton(

@@ -152,7 +152,7 @@ void main() {
       'Fondo de pantalla',
       'Ver tutorial',
       'Cómo se juega',
-      'Empezar desde cero'
+      'Nueva partida'
     ]) {
       expect(find.text(o), findsOneWidget);
     }

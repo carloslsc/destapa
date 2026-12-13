@@ -167,8 +167,9 @@ final kTutorialSteps = <TutorialStep>[
     hints: const {1, 6},
   ),
   const TutorialStep(
-    text: 'Cuidado: si destapas un chile, pierdes el sazón de la ronda. '
-        'Aquí estás practicando: un chile no te hace perder.',
+    text: 'Cuidado: cada chile que destapes te quita un corazón, y sin '
+        'corazones se acaba la partida. Aquí estás practicando: un chile no '
+        'te quita nada.',
   ),
   const TutorialStep(
     text: 'Te falta un elote. Ahora te toca a ti: usa las pistas para '
@@ -176,9 +177,9 @@ final kTutorialSteps = <TutorialStep>[
     goal: TutorialGoal.win,
   ),
   const TutorialStep(
-    text: '¡Lo lograste! Ya sabes cocinar. Desde el nivel 1 los tableros '
-        'cambian cada vez. En el engrane puedes cambiar la música y el fondo, '
-        'ajustar el volumen y repasar "Cómo se juega".',
+    text: '¡Lo lograste! Ya sabes cocinar. Conforme avances, el tablero '
+        'crece de 4×4 a 7×7 y cambia cada vez. En el engrane puedes cambiar '
+        'la música y el fondo y repasar "Cómo se juega".',
     goal: TutorialGoal.finish,
   ),
 ];

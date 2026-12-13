@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:destapa/audio.dart';
 import 'package:destapa/game_logic.dart';
 import 'package:destapa/game_screen.dart';
@@ -14,8 +17,12 @@ void main() {
     GameAudio.shared = GameAudio(enabled: false);
     // Sin tutorial: estas pruebas usan tableros normales.
     // Fondo clásico: los animados nunca "se asientan" en pumpAndSettle.
-    SharedPreferences.setMockInitialValues(
-        {'destapa_tutorial_done': true, 'destapa_backdrop': 'classic'});
+    // Maestro del sazón: sin corazones, el primer chile termina la partida.
+    SharedPreferences.setMockInitialValues({
+      'destapa_tutorial_done': true,
+      'destapa_backdrop': 'classic',
+      'destapa_difficulty': 'maestro',
+    });
   });
 
   testWidgets('Al tocar un chile la tapa vuela aunque el tablero se sacuda',
@@ -40,26 +47,26 @@ void main() {
     }
     expect(find.byType(LidBurst), findsOneWidget);
 
-    // Después de la sacudida sale el letrero de nivel fallido.
+    // Después de la sacudida sale el letrero de fin de partida.
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 16));
-    expect(find.text('¡Nivel fallido!'), findsOneWidget);
+    expect(find.text('¡Sin corazones!'), findsOneWidget);
 
-    // El letrero se queda, con el botón para jugar otra vez.
+    // El letrero se queda, con el botón para una partida nueva.
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(milliseconds: 16));
-    expect(find.text('¡Nivel fallido!'), findsOneWidget);
-    expect(find.text('Jugar otra vez'), findsOneWidget);
-    await tester.tap(find.text('Jugar otra vez'));
+    expect(find.text('¡Sin corazones!'), findsOneWidget);
+    expect(find.text('Nueva partida'), findsOneWidget);
+    await tester.tap(find.text('Nueva partida'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
-    expect(find.text('¡Nivel fallido!'), findsNothing);
+    expect(find.text('¡Sin corazones!'), findsNothing);
     expect(
         find.byWidgetPredicate((w) => w is FlipTile && w.open), findsNothing);
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('"Ver el mapa" quita el letrero y deja el botón abajo',
+  testWidgets('"Ver el tablero" quita el letrero y deja el botón abajo',
       (tester) async {
     tester.view.physicalSize = const Size(500, 1400);
     tester.view.devicePixelRatio = 1;
@@ -75,28 +82,28 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600)); // sale el letrero
     await tester.pump(const Duration(seconds: 2));
     await tester.pump(const Duration(milliseconds: 16));
-    expect(find.text('Ver el mapa'), findsOneWidget);
+    expect(find.text('Ver el tablero'), findsOneWidget);
 
-    await tester.tap(find.text('Ver el mapa'));
+    await tester.tap(find.text('Ver el tablero'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('¡Nivel fallido!'), findsNothing);
-    expect(find.text('Ver el mapa'), findsNothing);
+    expect(find.text('¡Sin corazones!'), findsNothing);
+    expect(find.text('Ver el tablero'), findsNothing);
     // Todo el tablero queda destapado y el botón para seguir, abajo.
     expect(
         find.byWidgetPredicate((w) => w is FlipTile && !w.open), findsNothing);
-    expect(find.text('Jugar otra vez'), findsOneWidget);
+    expect(find.text('Nueva partida'), findsOneWidget);
 
-    await tester.tap(find.text('Jugar otra vez'));
+    await tester.tap(find.text('Nueva partida'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
-    expect(find.text('Jugar otra vez'), findsNothing);
+    expect(find.text('Nueva partida'), findsNothing);
     expect(
         find.byWidgetPredicate((w) => w is FlipTile && w.open), findsNothing);
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('Al ganar el nivel aparece "¡Nivel completado!"', (tester) async {
+  testWidgets('Al superar el nivel aparece "¡Nivel superado!"', (tester) async {
     tester.view.physicalSize = const Size(500, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -109,7 +116,7 @@ void main() {
     final prize =
         find.byWidgetPredicate((w) => w is FlipTile && w.value >= 2 && !w.open);
     while (prize.evaluate().isNotEmpty) {
-      expect(find.text('¡Nivel completado!'), findsNothing);
+      expect(find.text('¡Nivel superado!'), findsNothing);
       await tester.tap(prize.first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
@@ -117,29 +124,31 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 16));
-    expect(find.text('¡Nivel completado!'), findsOneWidget);
+    expect(find.text('¡Nivel superado!'), findsOneWidget);
 
     // El letrero se queda, con el botón al siguiente nivel.
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(milliseconds: 16));
-    expect(find.text('¡Nivel completado!'), findsOneWidget);
+    expect(find.text('¡Nivel superado!'), findsOneWidget);
     expect(find.text('Siguiente nivel'), findsOneWidget);
     await tester.tap(find.text('Siguiente nivel'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
-    expect(find.text('¡Nivel completado!'), findsNothing);
-    expect(find.text('2'), findsWidgets); // nivel 2 en el marcador
+    expect(find.text('¡Nivel superado!'), findsNothing);
+    // Nivel 2 en el marcador.
+    expect(
+        tester.widget<Text>(find.byKey(const ValueKey('marcador-Nivel'))).data,
+        '2');
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('El botón de empezar desde el nivel 1 pide confirmación',
-      (tester) async {
+  testWidgets('"Nueva partida" en la pausa pide confirmación', (tester) async {
     tester.view.physicalSize = const Size(500, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({
-      'destapa_level': 4,
-      'destapa_total': 120,
+      'destapa_difficulty': 'aprendiz',
+      'destapa_run_aprendiz': '{"level":4,"total":120,"hearts":1}',
       'destapa_tutorial_done': true,
       'destapa_backdrop': 'classic',
     });
@@ -147,37 +156,125 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: GameScreen()));
     await tester.pump();
     await tester.pump();
+    expect(
+        tester.widget<Text>(find.byKey(const ValueKey('marcador-Nivel'))).data,
+        '4');
 
     Future<void> openRestart() async {
       await tester.tap(find.byTooltip('Ajustes'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Empezar desde cero'));
+      await tester.tap(find.text('Nueva partida'));
       await tester.pumpAndSettle();
+    }
+
+    Future<Map<String, dynamic>> run() async {
+      final prefs = await SharedPreferences.getInstance();
+      return jsonDecode(prefs.getString('destapa_run_aprendiz')!);
     }
 
     // Cancelar no cambia nada.
     await openRestart();
-    expect(find.text('¿Empezar desde el nivel 1?'), findsOneWidget);
+    expect(find.text('¿Dejar esta partida?'), findsOneWidget);
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
-    var prefs = await SharedPreferences.getInstance();
-    expect(prefs.getInt('destapa_level'), 4);
+    expect((await run())['level'], 4);
 
-    // Confirmar regresa al nivel 1 y borra el sazón total.
+    // Confirmar regresa al nivel 1, sin sazón y con los corazones iniciales.
     await openRestart();
-    await tester.tap(find.text('Empezar de cero'));
+    await tester.tap(find.text('Empezar de nuevo'));
     await tester.pumpAndSettle();
-    prefs = await SharedPreferences.getInstance();
-    expect(prefs.getInt('destapa_level'), 1);
-    expect(prefs.getInt('destapa_total'), 0);
+    final fresh = await run();
+    expect(fresh['level'], 1);
+    expect(fresh['total'], 0);
+    expect(fresh['hearts'], 2);
 
     // Sin progreso, la opción queda desactivada.
     await tester.tap(find.byTooltip('Ajustes'));
     await tester.pumpAndSettle();
     final button = tester.widget<ChunkyButton>(find.ancestor(
-        of: find.text('Empezar desde cero'),
-        matching: find.byType(ChunkyButton)));
+        of: find.text('Nueva partida'), matching: find.byType(ChunkyButton)));
     expect(button.onPressed, isNull);
+  });
+
+  testWidgets('Al ganar un corazón sale al centro y vuela a su lugar',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // Aprendiz gana un corazón al superar el nivel 3.
+    SharedPreferences.setMockInitialValues({
+      'destapa_tutorial_done': true,
+      'destapa_backdrop': 'classic',
+      'destapa_difficulty': 'aprendiz',
+      'destapa_run_aprendiz': '{"level":3,"total":10,"hearts":2}',
+    });
+    await tester.pumpWidget(const MaterialApp(home: GameScreen()));
+    await tester.pump();
+    await tester.pump();
+    Finder full() => find.byIcon(Icons.favorite_rounded);
+    expect(full(), findsNWidgets(2));
+
+    final prize =
+        find.byWidgetPredicate((w) => w is FlipTile && w.value >= 2 && !w.open);
+    while (prize.evaluate().isNotEmpty) {
+      await tester.tap(prize.first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    for (var k = 0; k < 15; k++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // El letrero con contorno son dos textos encimados.
+    expect(find.text('¡Ganaste un corazón más!'), findsWidgets);
+    expect(find.text('¡Nivel superado!'), findsNothing);
+
+    // Al llegar a su lugar ya son 3 y sale el letrero del nivel.
+    for (var k = 0; k < 25; k++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('¡Ganaste un corazón más!'), findsNothing);
+    expect(full(), findsNWidgets(3));
+    expect(find.text('¡Nivel superado!'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('Con corazones, un chile quita uno y se sigue en el tablero',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({
+      'destapa_tutorial_done': true,
+      'destapa_difficulty': 'aprendiz',
+      'destapa_backdrop': 'classic',
+    });
+
+    await tester.pumpWidget(const MaterialApp(home: GameScreen()));
+    await tester.pump();
+    await tester.pump();
+    Finder full() => find.byIcon(Icons.favorite_rounded);
+    expect(full(), findsNWidgets(2)); // Aprendiz empieza con 2
+
+    final chile = find.byWidgetPredicate((w) => w is FlipTile && w.value == 0);
+    await tester.tap(chile.first);
+    await tester.pump();
+    for (var k = 0; k < 10; k++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('¡Enchilado!'), findsOneWidget);
+    expect(full(), findsNWidgets(1));
+    // El letrero se va solo y el tablero sigue tapado.
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('¡Enchilado!'), findsNothing);
+    expect(
+        find.byWidgetPredicate((w) => w is FlipTile && !w.open), findsWidgets);
+
+    // Se guarda con el tablero: al volver sigue igual.
+    final prefs = await SharedPreferences.getInstance();
+    final run = jsonDecode(prefs.getString('destapa_run_aprendiz')!);
+    expect(run['hearts'], 1);
+    expect((run['hits'] as List).length, 1);
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('El menú de notas muestra ingredientes y se cierra al elegir',
@@ -214,8 +311,9 @@ void main() {
     semantics.dispose();
   });
 
-  test('El fondo predeterminado es el papel picado', () {
-    expect(GameBackdropInfo.fromName(null), GameBackdrop.papelPicado);
+  test('Predeterminados: fondo de agave y dificultad moderada', () {
+    expect(GameBackdropInfo.fromName(null), GameBackdrop.agave);
+    expect(Difficulty.fromName(null), Difficulty.taquero);
   });
 
   testWidgets('Desde ajustes se elige el fondo y se guarda', (tester) async {
@@ -298,8 +396,9 @@ void main() {
     await tester.tap(tile(b));
     await tester.pump(const Duration(milliseconds: 50));
     final look = tester.widget<FlipTile>(tile(a)).look;
+    final n = sqrt(tester.widgetList(find.byType(FlipTile)).length).round();
     final expected =
-        Offset((b % 5 - a % 5).toDouble(), (b ~/ 5 - a ~/ 5).toDouble());
+        Offset((b % n - a % n).toDouble(), (b ~/ n - a ~/ n).toDouble());
     expect(look.dx, closeTo(expected.dx / expected.distance, 1e-9));
     expect(look.dy, closeTo(expected.dy / expected.distance, 1e-9));
 

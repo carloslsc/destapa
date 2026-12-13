@@ -66,10 +66,10 @@ extension GameBackdropInfo on GameBackdrop {
         GameBackdrop.cempasuchil => true,
       };
 
-  /// Fondo guardado; si no hay ninguno, el papel picado.
+  /// Fondo guardado; si no hay ninguno, el atardecer de agave.
   static GameBackdrop fromName(String? name) =>
       GameBackdrop.values.firstWhere((b) => b.name == name,
-          orElse: () => GameBackdrop.papelPicado);
+          orElse: () => GameBackdrop.agave);
 }
 
 /// Estado del juego al que reacciona el fondo.
