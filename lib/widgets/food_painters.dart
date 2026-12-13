@@ -430,47 +430,102 @@ void _arm(
 
 // --- Accesorios -------------------------------------------------------------
 
-const _ponchoColors = [
-  Color(0xFFE4407B),
-  Color(0xFFF2C230),
-  Color(0xFF1FA7A0),
-  Color(0xFF3FA34D),
-  Color(0xFFF28C28),
-  Color(0xFF8E5CC9),
-];
-
-/// Poncho de rayas de colores con pliegues y flecos en la orilla de abajo,
-/// de [fringeFrom] a [fringeTo].
-void _wearPoncho(Canvas c, Path poncho, Offset fringeFrom, Offset fringeTo,
-    {List<(Offset, Offset)> folds = const []}) {
-  final r = poncho.getBounds();
-  c.save();
-  c.clipPath(poncho);
-  for (var k = 0; k * 2.4 < r.height + 2.4; k++) {
-    c.drawRect(Rect.fromLTWH(r.left - 2, r.top + k * 2.4, r.width + 4, 2.4),
-        Paint()..color = _ponchoColors[k % _ponchoColors.length]);
-  }
-  // Pliegues: luz en los hombros y sombra abajo.
-  c.drawRect(
-    r,
+/// Máscara de luchador sobre la cabeza [head] (la silueta del cuerpo):
+/// roja con orilla dorada abajo, marcos dorados de flama alrededor de los
+/// ojos y una franja en la frente. Deja la boca descubierta. Los ojos se
+/// dibujan después, encima.
+void _luchadorMask(Canvas c, Path head) {
+  // Cubre de la coronilla a las mejillas; abajo, un arco deja libre la
+  // boca.
+  final cover = Path()
+    ..moveTo(0, 0)
+    ..lineTo(64, 0)
+    ..lineTo(64, 43.5)
+    ..quadraticBezierTo(32, 36.5, 0, 43.5)
+    ..close();
+  final mask = Path.combine(PathOperation.intersect, head, cover);
+  final r = mask.getBounds();
+  c.drawPath(
+    mask,
     Paint()
       ..shader = const LinearGradient(
         begin: Alignment.topRight,
         end: Alignment.bottomLeft,
-        colors: [Color(0x33FFFFFF), Color(0x00FFFFFF), Color(0x40000000)],
+        colors: [Color(0xFFF2454E), Color(0xFFC21F2B), Color(0xFF7E1019)],
+        stops: [0, 0.5, 1],
       ).createShader(r),
   );
-  for (final (a, b) in folds) {
-    c.drawLine(a, b, _stroke(const Color(0x26000000), 1.2));
+  c.save();
+  c.clipPath(mask);
+  // Franja dorada al centro de la frente, con filetes blancos.
+  final stripe = Path()
+    ..moveTo(29.6, r.top - 1)
+    ..lineTo(34.4, r.top - 1)
+    ..lineTo(33, 30)
+    ..lineTo(31, 30)
+    ..close();
+  c.drawPath(
+    stripe,
+    Paint()
+      ..shader = const LinearGradient(
+        colors: [Color(0xFFFFE27A), Color(0xFFE0A11A)],
+      ).createShader(stripe.getBounds()),
+  );
+  for (final dx in [-1.0, 1.0]) {
+    c.drawLine(Offset(32 + dx * 3.3, r.top), Offset(32 + dx * 1.6, 30.5),
+        _stroke(const Color(0xCCFFFFFF), 0.6));
+  }
+  // Alrededor de cada ojo, un aro dorado con una flama hacia afuera.
+  for (final (e, s) in [
+    (const Offset(27, 34.5), -1.0),
+    (const Offset(37, 34.5), 1.0),
+  ]) {
+    Offset at(double x, double y) => e + Offset(s * x, y);
+    final flame = Path()
+      ..moveTo(at(1.6, -4.2).dx, at(1.6, -4.2).dy)
+      ..quadraticBezierTo(at(5.6, -5.4).dx, at(5.6, -5.4).dy, at(8.6, -9.4).dx,
+          at(8.6, -9.4).dy)
+      ..quadraticBezierTo(
+          at(9.6, -3.4).dx, at(9.6, -3.4).dy, at(6.4, 0.8).dx, at(6.4, 0.8).dy)
+      ..quadraticBezierTo(
+          at(8.6, 1.2).dx, at(8.6, 1.2).dy, at(9.4, 3.2).dx, at(9.4, 3.2).dy)
+      ..quadraticBezierTo(
+          at(6.8, 4.6).dx, at(6.8, 4.6).dy, at(3.4, 3.4).dx, at(3.4, 3.4).dy)
+      ..close();
+    c.drawPath(
+      flame,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFE680), Color(0xFFE8A915)],
+        ).createShader(flame.getBounds()),
+    );
+    c.drawPath(flame, _stroke(const Color(0xFF8A5A06), 0.7));
+    c.drawCircle(e, 4.5, _stroke(const Color(0xFF6A3A06), 2.1));
+    c.drawCircle(e, 4.5, _stroke(const Color(0xFFF2C230), 1.3));
+    c.drawCircle(e, 5.25, _stroke(const Color(0xB3FFFFFF), 0.5));
   }
   c.restore();
-  c.drawPath(poncho, _stroke(const Color(0xFF3A1A2A), 1));
-  final fringe = _stroke(const Color(0xFFFFF4E0), 1);
-  const n = 10;
-  for (var k = 0; k <= n; k++) {
-    final p = Offset.lerp(fringeFrom, fringeTo, k / n)!;
-    c.drawLine(p, p + const Offset(-0.3, 2.6), fringe);
-  }
+  _volume(c, mask,
+      light: const Color(0x4DFFB8B0),
+      shadow: const Color(0x80400008),
+      rim: const Color(0x59FF8C8C),
+      rimWidth: 1.2);
+  // Orilla dorada abajo de la máscara, y el contorno de la cabeza encima.
+  c.save();
+  c.clipPath(head);
+  final hem = Path()
+    ..moveTo(0, 43.5)
+    ..quadraticBezierTo(32, 36.5, 64, 43.5);
+  c.drawPath(hem, _stroke(const Color(0xFF6A3A06), 2.4));
+  c.drawPath(hem, _stroke(const Color(0xFFF2C230), 1.3));
+  c.restore();
+  c.drawPath(head, _stroke(const Color(0xFF2B1006), 1.7));
+  // Brillo de tela satinada arriba a la derecha.
+  _sparkle(c, Offset(r.right - r.width * 0.28, r.top + r.height * 0.16),
+      r.width * 0.24, r.height * 0.1, -0.8,
+      alpha: 0.35);
 }
 
 /// Bigotazo caído estilo Zapata, con su centro de arriba en [at], a escala
@@ -742,8 +797,8 @@ class ChilePainter extends CharacterPainter {
       oldDelegate.outline != outline || super.shouldRepaint(oldDelegate);
 }
 
-/// Frijol (valor 1), parado, lustroso. Como personaje lleva poncho de
-/// rayas, cara y guantes.
+/// Frijol (valor 1), parado, lustroso. Como personaje lleva máscara de
+/// luchador, cara y guantes.
 class BeanPainter extends CharacterPainter {
   const BeanPainter({super.face, super.look, super.motion});
 
@@ -757,6 +812,10 @@ class BeanPainter extends CharacterPainter {
     ..cubicTo(24, 41, 20, 49, 13, 46)
     ..cubicTo(8, 44, 6, 39, 6, 32)
     ..close();
+
+  /// Como personaje se dibuja más grande, para que se vea del tamaño de
+  /// los demás.
+  static const _faceScale = 1.18;
 
   static Matrix4 _placed(Offset center, double k) => Matrix4.identity()
     ..translateByDouble(center.dx, center.dy, 0, 1)
@@ -822,24 +881,15 @@ class BeanPainter extends CharacterPainter {
       _body(c, const Offset(32, 32), 0.85, hilum: true);
       return;
     }
-    _groundShadow(c, const Offset(32, 58), 34, 6);
+    _groundShadow(c, const Offset(32, 58.5), 40, 6.5);
+    // Más grande que el dibujo base, desde la base (los pies no se mueven).
+    c.save();
+    c.translate(32, 59);
+    c.scale(_faceScale);
+    c.translate(-32, -59);
     _body(c, const Offset(32, 42), 0.72, hilum: false);
-    // Poncho de rayas sobre los hombros (los brazos salen de abajo).
-    _wearPoncho(
-      c,
-      Path()
-        ..moveTo(21, 46.5)
-        ..quadraticBezierTo(32, 49.5, 43.5, 45.5)
-        ..lineTo(48, 56.5)
-        ..quadraticBezierTo(32, 59.5, 16.5, 57)
-        ..close(),
-      const Offset(16.5, 57),
-      const Offset(48, 56.5),
-      folds: const [
-        (Offset(27, 48.5), Offset(24, 58)),
-        (Offset(37, 48.3), Offset(39, 58.5)),
-      ],
-    );
+    // Máscara de luchador (la boca queda descubierta).
+    _luchadorMask(c, _bodyPath(const Offset(32, 42), 0.72));
 
     // Guantes
     _arm(c, const Offset(20, 47), const Offset(11, 44), 3.4, -0.5, motion);
@@ -847,11 +897,10 @@ class BeanPainter extends CharacterPainter {
 
     // Cara
     final gaze = _gaze(const Offset(0.2, 0.15), look);
-    _eye(c, const Offset(27.5, 34.5), 3.7, look: gaze, blink: motion.blink);
-    _eye(c, const Offset(36.5, 34.5), 3.7, look: gaze, blink: motion.blink);
-    _blush(c, const Offset(23.2, 41), 2.2);
-    _blush(c, const Offset(40.8, 41), 2.2);
-    _smile(c, const Offset(32, 41.5), 6.6, const Color(0xFF2B1006), 1.9);
+    _eye(c, const Offset(27, 34.5), 3.7, look: gaze, blink: motion.blink);
+    _eye(c, const Offset(37, 34.5), 3.7, look: gaze, blink: motion.blink);
+    _smile(c, const Offset(32, 42), 6.6, const Color(0xFF2B1006), 1.9);
+    c.restore();
   }
 }
 
